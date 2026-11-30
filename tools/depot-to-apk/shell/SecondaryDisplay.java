@@ -14,6 +14,7 @@ import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowManager;
 import android.view.inspector.WindowInspector;
 
 import java.lang.reflect.Field;
@@ -90,8 +91,8 @@ final class SecondaryDisplay implements SurfaceHolder.Callback
     void onStop()
     {
         started = false;
-        // Do not use focus loss: touching a different display can change focus
-        // while the game is still visible. onStop means it really was hidden.
+        // Do not use focus loss: focus can move to another window while the
+        // game is still visible. onStop means it really was hidden.
         if (root != null) root.setVisibility(View.GONE);
         touches.reset();
         updateSurface();
@@ -168,7 +169,10 @@ final class SecondaryDisplay implements SurfaceHolder.Callback
                 if (callback instanceof Dialog)
                 {
                     ((Dialog) callback).setCancelable(false);
-                    Log.i(TAG, "Secondary window no longer closes on back");
+                    // A focusable window takes key focus when touched, sending
+                    // gamepad buttons and sticks to it until the main display is touched.
+                    ((Window) window).addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+                    Log.i(TAG, "Secondary window no longer closes on back or takes gamepad focus");
                     return;
                 }
                 break;
@@ -177,7 +181,7 @@ final class SecondaryDisplay implements SurfaceHolder.Callback
         }
         catch (ReflectiveOperationException | RuntimeException e)
         {
-            Log.w(TAG, "Cannot stop back from closing the secondary window", e);
+            Log.w(TAG, "Cannot fully configure the secondary window", e);
         }
     }
 
