@@ -23,6 +23,7 @@ Steam integration for game files and cloud saves.
 - **Compilation on device**: Download the APK and supply the game files, porting happens on device (20–30 min on Snapdragon 8 Gen 2)
 - **Mod support (beta)**: BepInEx 5 plugin support (see [Mod support](#modsupport))
 - **QoL settings**: Skip intro, set resolution, auto upload/download cloud saves etc.
+- **Low input latency**: Direct present shows the newest frame at every refresh, about 30 ms less input lag at 60 Hz (can be turned off in settings)
 - **Any device**: Any Android device works, single screen as well.
 
 ## Setup

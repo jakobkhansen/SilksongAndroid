@@ -24,3 +24,10 @@ target_link_options(monojni PRIVATE "-Wl,-z,max-page-size=16384")
 
 # log for __android_log_print, dl for the runtime itself.
 target_link_libraries(monojni log dl)
+
+# directpresent -- loaded by the GAME process (the shell's DirectPresent.java),
+# not the launcher; it is here because this is where the APK's native code is
+# built. See directpresent.c.
+add_library(directpresent SHARED directpresent.c)
+target_link_options(directpresent PRIVATE "-Wl,-z,max-page-size=16384")
+target_link_libraries(directpresent android log dl)

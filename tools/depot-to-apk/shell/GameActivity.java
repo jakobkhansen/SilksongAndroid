@@ -891,6 +891,21 @@ public class GameActivity extends PlayerActivity
         super.onStop();
     }
 
+    // Null when the launcher setting is off; see DirectPresent.
+    private DirectPresent directPresent;
+
+    @Override protected void onResume()
+    {
+        super.onResume();
+        if (directPresent != null) directPresent.onResume();
+    }
+
+    @Override protected void onPause()
+    {
+        if (directPresent != null) directPresent.onPause();
+        super.onPause();
+    }
+
     @Override protected void onCreate(Bundle savedInstanceState)
     {
         // FIRST, and to internal storage. Every other recorder below is
@@ -922,6 +937,7 @@ public class GameActivity extends PlayerActivity
         boot("UnityPlayerActivity.onCreate");
         super.onCreate(savedInstanceState);
         boot("created");
+        directPresent = DirectPresent.create(this);
         // Draw into the cutout/waterfall region as well; the game already
         // expects to own the whole panel.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
