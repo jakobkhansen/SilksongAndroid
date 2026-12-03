@@ -116,6 +116,21 @@ class SettingsStore(context: Context) {
         set(value) { prefs.edit().putBoolean(KEY_WIDE_ASPECT, value).apply() }
 
     /**
+     * Direct present: the game shell stamps each frame with a presentation
+     * time, so Android shows the newest frame at every refresh instead of
+     * queueing them one per refresh (shell/DirectPresent.java). Cuts a press
+     * at 60 Hz from 60-80 ms to about 45 ms on screen.
+     *
+     * Defaults ON. The switch is for turning it off if a device shows
+     * glitches: without a queue, a frame that misses a refresh is shown a
+     * refresh late rather than hidden behind a queued one. Read by the game at
+     * launch, so it takes effect on the next one.
+     */
+    var directPresent: Boolean
+        get() = prefs.getBoolean(KEY_DIRECT_PRESENT, true)
+        set(value) { prefs.edit().putBoolean(KEY_DIRECT_PRESENT, value).apply() }
+
+    /**
      * Hands the game the settings it needs, as a file it can read.
      *
      * The launcher runs in its own process, so the game cannot read these
@@ -143,6 +158,7 @@ class SettingsStore(context: Context) {
             append(KEY_DUAL_SCREEN).append('=').append(dualScreen).append('\n')
             append(KEY_SHOW_TOP_HUD).append('=').append(showTopHud).append('\n')
             append(KEY_WIDE_ASPECT).append('=').append(wideAspect).append('\n')
+            append(KEY_DIRECT_PRESENT).append('=').append(directPresent).append('\n')
         }
         try {
             val out = File(dir, "game-settings.txt")
@@ -172,5 +188,6 @@ class SettingsStore(context: Context) {
         const val KEY_DUAL_SCREEN = "dualscreen_enabled"
         const val KEY_SHOW_TOP_HUD = "dualscreen_show_top_hud"
         const val KEY_WIDE_ASPECT = "wide_aspect"
+        const val KEY_DIRECT_PRESENT = "direct_present"
     }
 }

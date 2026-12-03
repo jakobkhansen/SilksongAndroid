@@ -45,6 +45,7 @@ class SettingsActivity : Activity() {
     private lateinit var swDualScreen: Switch
     private lateinit var swShowTopHud: Switch
     private lateinit var swWideAspect: Switch
+    private lateinit var swDirectPresent: Switch
     private lateinit var btnClearBuild: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,6 +60,7 @@ class SettingsActivity : Activity() {
         swDualScreen = findViewById(R.id.sw_dual_screen)
         swShowTopHud = findViewById(R.id.sw_show_top_hud)
         swWideAspect = findViewById(R.id.sw_wide_aspect)
+        swDirectPresent = findViewById(R.id.sw_direct_present)
 
         val btnBack: Button = findViewById(R.id.btn_settings_back)
 
@@ -73,6 +75,7 @@ class SettingsActivity : Activity() {
         swShowTopHud.isChecked = settings.showTopHud
         swShowTopHud.isEnabled = swDualScreen.isChecked
         swWideAspect.isChecked = settings.wideAspect
+        swDirectPresent.isChecked = settings.directPresent
 
         // Persist on every toggle — no separate Save button; the
         // settings screen is tiny enough that "click to toggle" is
@@ -114,6 +117,10 @@ class SettingsActivity : Activity() {
         swWideAspect.setOnCheckedChangeListener { _, checked ->
             settings.wideAspect = checked
             LauncherLog.log("Settings: unlock aspect ratio → $checked (takes effect on next game launch)")
+        }
+        swDirectPresent.setOnCheckedChangeListener { _, checked ->
+            settings.directPresent = checked
+            LauncherLog.log("Settings: direct present → $checked (takes effect on next game launch)")
         }
 
         btnBack.setOnClickListener { finish() }

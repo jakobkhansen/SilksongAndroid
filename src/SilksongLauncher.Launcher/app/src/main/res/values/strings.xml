@@ -57,6 +57,8 @@
     <string name="settings_show_top_hud_subtitle">In dual-screen mode, health, silk and equipped tool/skill icons stay on the second screen. Also show them on the main screen, starting next game launch.</string>
     <string name="settings_wide_aspect">Unlock aspect ratio</string>
     <string name="settings_wide_aspect_subtitle">Removes the black bars on screens that are not 16:9, but can lead to some strange visuals.</string>
+    <string name="settings_direct_present">Direct present</string>
+    <string name="settings_direct_present_subtitle">Lowers input latency, especially at 60 Hz. Disable it if you see graphical glitches. Takes effect on the next game launch.</string>
 
     <!-- Login screen. -->
     <string name="login_title">Sign in to Steam</string>
