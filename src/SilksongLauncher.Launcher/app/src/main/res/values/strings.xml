@@ -29,7 +29,7 @@
     <string name="settings_auto_push">Upload cloud saves after playing</string>
     <string name="settings_auto_push_subtitle">Upload changed local saves when you return from the game.</string>
     <string name="settings_perf_overlay">In-game perf overlay</string>
-    <string name="settings_perf_overlay_subtitle">Top-right overlay. Minimal shows just the FPS; detailed adds CPU and GPU load, RAM, and battery level and drain.</string>
+    <string name="settings_perf_overlay_subtitle">Minimal shows FPS. Detailed adds CPU and GPU load, RAM and battery.</string>
     <!-- Order matches SettingsStore.PerfOverlayMode. -->
     <string-array name="settings_perf_overlay_modes">
         <item>Off</item>
@@ -38,9 +38,8 @@
     </string-array>
 
     <string name="settings_skip_intro">Skip intro on startup</string>
-    <string name="settings_skip_intro_subtitle">Skip the studio logos and opening quote and go straight to the main menu.</string>
+    <string name="settings_skip_intro_subtitle">Go straight to the main menu.</string>
 
-    <!-- Render resolution scale: render at lower res, scale up to display in hardware. -->
     <string name="settings_clear_build">Reset and re-port</string>
     <string name="settings_clear_build_subtitle">Delete the ported game and every setting, then build it again. Your saves and your Steam sign-in are kept.</string>
     <string name="settings_clear_build_title">Reset and re-port?</string>
@@ -52,13 +51,13 @@
 
     <string name="settings_back">Back</string>
     <string name="settings_dual_screen">Dual screen</string>
-    <string name="settings_dual_screen_subtitle">Show the inventory, map, tasks, journal and crest on a second screen, with touch. Only does anything on a device that has two screens, such as the Ayn Thor.</string>
+    <string name="settings_dual_screen_subtitle">Show the inventory, map, tasks, journal and crest on the second screen, with touch. For two-screen devices such as the Ayn Thor.</string>
     <string name="settings_show_top_hud">Show health HUD on top screen</string>
-    <string name="settings_show_top_hud_subtitle">In dual-screen mode, health, silk and equipped tool/skill icons stay on the second screen. Also show them on the main screen, starting next game launch.</string>
+    <string name="settings_show_top_hud_subtitle">In dual-screen mode, also show health, silk and equipped tools on the main screen.</string>
     <string name="settings_wide_aspect">Unlock aspect ratio</string>
-    <string name="settings_wide_aspect_subtitle">Removes the black bars on screens that are not 16:9, but can lead to some strange visuals.</string>
+    <string name="settings_wide_aspect_subtitle">Remove the black bars on screens that are not 16:9. Some scenes may look odd.</string>
     <string name="settings_direct_present">Direct present</string>
-    <string name="settings_direct_present_subtitle">Lowers input latency, especially at 60 Hz. Disable it if you see graphical glitches. Takes effect on the next game launch.</string>
+    <string name="settings_direct_present_subtitle">Lower input latency, especially at 60 Hz. Turn off if you see graphical glitches.</string>
 
     <!-- Login screen. -->
     <string name="login_title">Sign in to Steam</string>
