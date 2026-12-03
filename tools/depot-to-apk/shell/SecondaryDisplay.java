@@ -17,7 +17,10 @@ import android.view.Window;
 import android.view.inspector.WindowInspector;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -90,8 +93,8 @@ final class SecondaryDisplay implements SurfaceHolder.Callback
     void onStop()
     {
         started = false;
-        // Do not use focus loss: touching a different display can change focus
-        // while the game is still visible. onStop means it really was hidden.
+        // Do not use focus loss: focus can move to another window while the
+        // game is still visible. onStop means it really was hidden.
         if (root != null) root.setVisibility(View.GONE);
         touches.reset();
         updateSurface();
@@ -142,7 +145,7 @@ final class SecondaryDisplay implements SurfaceHolder.Callback
             surface.getHolder().addCallback(this);
             discardGesture = false;
             Log.i(TAG, "Captured secondary surface on display " + display.getDisplayId());
-            keepOpenOnBack(candidate);
+            configureWindow(candidate);
             return;
         }
     }
@@ -150,10 +153,18 @@ final class SecondaryDisplay implements SurfaceHolder.Callback
     // The secondary window is Unity's Presentation, a Dialog, so a back
     // gesture on that display cancels it. Unity never recreates it and its
     // Vulkan swapchain then dereferences the dead surface (issue #26).
+    //
+    // It can also hold key focus: touching it moves focus there, and the AYN
+    // Thor's "lock on lower screen" key focus mode keeps it there. Gamepad
+    // buttons and sticks then arrive at this window instead of the game's
+    // (issue #55), so they are handed on to the game. Making the window
+    // non-focusable is not enough: the lower-screen lock then sends them to
+    // whatever focusable window is behind it, such as a frontend.
+    //
     // There is no public route from a window's views to its Dialog;
     // DecorView.mWindow is an "unsupported" hidden API, which Android still
     // allows for reflection (verified on the Thor, Android 13).
-    private static void keepOpenOnBack(View decor)
+    private void configureWindow(View decor)
     {
         try
         {
@@ -163,12 +174,16 @@ final class SecondaryDisplay implements SurfaceHolder.Callback
                 try { field = c.getDeclaredField("mWindow"); }
                 catch (NoSuchFieldException e) { continue; }
                 field.setAccessible(true);
-                Object window = field.get(decor);
-                Window.Callback callback = window instanceof Window ? ((Window) window).getCallback() : null;
+                Object found = field.get(decor);
+                if (!(found instanceof Window)) break;
+                Window window = (Window) found;
+                Window.Callback callback = window.getCallback();
+                if (InputForwarder.isInstalled(callback)) return;
                 if (callback instanceof Dialog)
                 {
                     ((Dialog) callback).setCancelable(false);
-                    Log.i(TAG, "Secondary window no longer closes on back");
+                    window.setCallback(InputForwarder.wrap(callback, activity));
+                    Log.i(TAG, "Secondary window no longer closes on back; its gamepad input goes to the game");
                     return;
                 }
                 break;
@@ -177,7 +192,57 @@ final class SecondaryDisplay implements SurfaceHolder.Callback
         }
         catch (ReflectiveOperationException | RuntimeException e)
         {
-            Log.w(TAG, "Cannot stop back from closing the secondary window", e);
+            Log.w(TAG, "Cannot fully configure the secondary window", e);
+        }
+    }
+
+    // Wraps the secondary window's callback so key events and controller
+    // motion go to the game's activity, exactly as if they had arrived at the
+    // game's own window. Everything else, touch included, still goes to the
+    // Dialog. A Proxy rather than a class: Window.Callback has over twenty
+    // methods and only two of them change.
+    static final class InputForwarder implements InvocationHandler
+    {
+        private final Window.Callback window;
+        private final Window.Callback game;
+
+        private InputForwarder(Window.Callback window, Window.Callback game)
+        {
+            this.window = window;
+            this.game = game;
+        }
+
+        static Window.Callback wrap(Window.Callback window, Window.Callback game)
+        {
+            return (Window.Callback) Proxy.newProxyInstance(
+                SecondaryDisplay.class.getClassLoader(),
+                new Class<?>[] { Window.Callback.class },
+                new InputForwarder(window, game));
+        }
+
+        static boolean isInstalled(Window.Callback callback)
+        {
+            return callback != null && Proxy.isProxyClass(callback.getClass()) &&
+                Proxy.getInvocationHandler(callback) instanceof InputForwarder;
+        }
+
+        @Override public Object invoke(Object proxy, Method method, Object[] args) throws Throwable
+        {
+            Window.Callback target = window;
+            switch (method.getName())
+            {
+                case "dispatchKeyEvent":
+                    target = game;
+                    break;
+                case "dispatchGenericMotionEvent":
+                    // Mouse and touchpad stay with this window; sticks and
+                    // triggers are joystick-class sources.
+                    if ((((MotionEvent) args[0]).getSource() & InputDevice.SOURCE_CLASS_POINTER) == 0)
+                        target = game;
+                    break;
+            }
+            try { return method.invoke(target, args); }
+            catch (InvocationTargetException e) { throw e.getCause(); }
         }
     }
 

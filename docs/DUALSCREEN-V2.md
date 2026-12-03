@@ -1207,8 +1207,12 @@ Handled in M1, because retrofitting it after M8 is miserable:
   is reused, not duplicated; a size change rebuilds its layout.
 * **Minimize / restore.** `PlayerActivity.onStop` hides the Android presentation
   root, releasing its visible surface rather than leaving the last frame over
-  the launcher. `onStart` restores it. Focus loss is not a hide signal: touching
-  the other screen can change focus while the game is still visible.
+  the launcher. `onStart` restores it. Focus loss is not a hide signal: focus can
+  move while the game is still visible. The presentation window can hold key
+  focus (touching it, or the AYN Thor's "lock on lower screen" key focus mode),
+  so its window callback hands gamepad keys and sticks on to the game's
+  activity. Making it `FLAG_NOT_FOCUSABLE` instead would send them to whatever
+  focusable window is behind it on that display, such as a frontend.
 * **Pause / resume.** C# suspends the camera, canvas and gestures. Bringup is
   serialized and honors the paused state, including during its asynchronous
   startup. A recreated surface gets the same settling period as first launch

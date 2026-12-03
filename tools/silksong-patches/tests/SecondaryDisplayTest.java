@@ -52,5 +52,43 @@ public final class SecondaryDisplayTest
         frame = buffer.drain();
         check(frame[3] == 0 && frame.length == 4, "An unmeasured surface accepted a touch");
         System.out.println("Secondary display touch buffer: " + assertions + " assertions passed");
+
+        checkInputForwarding();
+    }
+
+    // Records which callback each Window.Callback method reached. Only the
+    // method name matters; the arguments are never inspected.
+    private static android.view.Window.Callback recorder(java.util.List<String> calls, String who)
+    {
+        return (android.view.Window.Callback) java.lang.reflect.Proxy.newProxyInstance(
+            SecondaryDisplayTest.class.getClassLoader(),
+            new Class<?>[] { android.view.Window.Callback.class },
+            (proxy, method, args) -> {
+                calls.add(who + "." + method.getName());
+                return method.getReturnType() == boolean.class ? Boolean.TRUE : null;
+            });
+    }
+
+    private static void checkInputForwarding()
+    {
+        int before = assertions;
+        java.util.List<String> calls = new java.util.ArrayList<>();
+        android.view.Window.Callback dialog = recorder(calls, "dialog");
+        android.view.Window.Callback wrapped =
+            SecondaryDisplay.InputForwarder.wrap(dialog, recorder(calls, "game"));
+
+        check(wrapped.dispatchKeyEvent(null), "Key result was lost");
+        check(calls.equals(java.util.List.of("game.dispatchKeyEvent")),
+            "A gamepad key on the secondary window must reach the game: " + calls);
+
+        calls.clear();
+        wrapped.dispatchTouchEvent(null);
+        wrapped.onWindowFocusChanged(true);
+        check(calls.equals(java.util.List.of("dialog.dispatchTouchEvent", "dialog.onWindowFocusChanged")),
+            "Touch and window events must stay with the secondary window: " + calls);
+
+        check(SecondaryDisplay.InputForwarder.isInstalled(wrapped) &&
+            !SecondaryDisplay.InputForwarder.isInstalled(dialog), "Cannot tell a wrapped window apart");
+        System.out.println("Secondary display input forwarding: " + (assertions - before) + " assertions passed");
     }
 }
