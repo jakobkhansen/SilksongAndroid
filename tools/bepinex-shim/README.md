@@ -13,11 +13,12 @@ does here:
 | `HarmonyLib` attributes | read by `mod-weaver` at build time; inert at runtime |
 | `Harmony.PatchAll` | no-op — the patches were already woven into the game's IL |
 | `AccessTools`, `Traverse` | real reflection, works exactly as on a PC |
+| `CollectionExtensions` | real (`Do`, `DoIf`, `AddItem`, ...) |
 | `CodeInstruction`, `Transpilers` | present so transpiler-declaring plugins resolve; never called |
 | `BepInEx.Logging` | real, into `UnityEngine.Debug` → logcat |
 | `BepInEx.Configuration` | real, reads and writes BepInEx-shaped `.cfg` in `mods/config` |
 | `UnityInput`, `IInputSystem` | real, over the legacy input manager |
-| `BaseUnityPlugin` | real `MonoBehaviour` |
+| `BaseUnityPlugin` | real `MonoBehaviour`; `Info.Location` is the plugin's DLL under `mods/`, found by assembly name, so data shipped beside it is found the PC way |
 | `Chainloader.Start` | constructs each plugin at startup, in dependency order |
 
 `Chainloader` is registered as a Unity runtime-initialize entry point by the

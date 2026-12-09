@@ -29,7 +29,7 @@ namespace BepInEx
             var metadata = (BepInPlugin)Attribute.GetCustomAttribute(type, typeof(BepInPlugin));
             if (metadata == null) metadata = new BepInPlugin(type.FullName, type.Name, "0.0.0");
 
-            Info = new PluginInfo(metadata, Paths.PluginPath);
+            Info = new PluginInfo(metadata, Paths.PluginLocation(type));
             Info.Instance = this;
             Logger = BepInEx.Logging.Logger.CreateLogSource(metadata.Name);
 

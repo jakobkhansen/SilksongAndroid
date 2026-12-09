@@ -39,6 +39,46 @@ namespace BepInEx
 
         public static string ManagedPath { get { return Path.Combine(UnityEngine.Application.dataPath, "Managed"); } }
 
+        /// <summary>
+        /// The DLL a plugin was built from, for PluginInfo.Location.
+        ///
+        /// BepInEx reports the plugin file, not a folder, and plugins rely on
+        /// that: the usual way to find data shipped beside the DLL is the
+        /// directory of Info.Location. The assembly is compiled into the game
+        /// now, so the file is found again by name under the mods folder,
+        /// where the launcher keeps each mod's folder as it was installed.
+        /// </summary>
+        internal static string PluginLocation(Type plugin)
+        {
+            string name = null;
+            try { name = plugin.Assembly.GetName().Name; }
+            catch (Exception) { }
+            if (string.IsNullOrEmpty(name)) return Root;
+
+            var file = name + ".dll";
+            try
+            {
+                if (Root.Length > 0 && Directory.Exists(Root))
+                {
+                    var found = Directory.GetFiles(Root, file, SearchOption.AllDirectories);
+                    if (found.Length > 0)
+                    {
+                        Array.Sort(found, StringComparer.Ordinal);
+                        return found[0];
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // An unreadable subfolder: fall through to the top level.
+            }
+
+            // Not found under its own name (the launcher matches by file, and
+            // a file can be renamed). The mods folder itself is still the
+            // best directory to hand back, so it is what this resolves into.
+            return Path.Combine(Root, file);
+        }
+
         static string Root
         {
             get
