@@ -109,8 +109,8 @@ the button again after a patch edit skips the ones that cannot have changed:
 | Step | Stamp | Skipped when |
 | --- | --- | --- |
 | Unity engine download | `unity/engine` | it names the engine the app pins (`UnityFetcher.ENGINE`). Otherwise that engine's downloads and everything built from them are deleted first (`BuildReset.clearEngine`); settings, the depot, saves and `build/content.stamp` stay |
-| IL2CPP conversion | `build/cpp.done`, staged assemblies, `build/mods.stamp` + `build/mods.converted` | conversion completed and its assemblies, mod inputs and weaver are unchanged |
-| Player image + `data.apk` | `build/image.stamp` | the conversion output, entry points and depot are unmoved |
+| IL2CPP conversion | `build/cpp.done`, staged assemblies, `build/mods.stamp` + `build/mods.converted` | conversion completed and its assemblies, mod inputs and weaver are unchanged. In practice that only happens when an interrupted build is resumed: a finished build deletes what no later build reads (`BuildReset.clearIntermediates`). That is `build/cpp` (~1.4 GB), `asm`, `data`, `image` and `libil2cpp.so`, about 1.9 GB in all, so every later rebuild converts again (~4 min). The compile after it still reuses `build/obj` by content hash |
+| Player image + `data.apk` | `build/image.stamp` | the conversion output, entry points and depot are unmoved. A fresh conversion rewrites the metadata, so the image is rebuilt too |
 | Content retarget | `build/content.stamp` | the bundle tree is the one already retargeted |
 
 Every stamp is written only after its step finishes, so an interrupted build is
@@ -118,6 +118,31 @@ redone rather than assumed — which matters most for the retarget, since it
 rewrites the content tree in place.
 
 Delete a stamp to force that step alone. `make game-reset` drops the lot.
+
+The Unity Android module unpacks to about 2 GB, and the device reads about
+40 MB of it (`UnityFetcher.ANDROID_KEEP`). The rest is the development player,
+the other CPU architectures, Mono, symbols and Unity's Gradle. `UnityFetcher.prune`
+deletes it during the tools step of every build, which also covers modules
+fetched by older versions. If a build ever needs another file from the module,
+add it to that list.
+
+The game's files end up in the app's own `files/depot`. A Steam download goes
+there directly. A folder picked on the device is copied there when the port
+starts (`DepotCopy`). Only its `*_Data` directory is copied, the source is
+never written to, and `globalgamemanagers` is copied last. The copy can be
+resumed, because `depot/.copying-from` names the source until the copy is done.
+Installs from before this existed read their picked folder in place, and they
+are copied at their next build too. `DepotCopy.problem` checks the free space
+before the installed build is invalidated, counting the old `build/cpp` as
+reclaimable because `clearGameDerived` deletes it before copying. So a device
+without the room is told so while its build is still whole.
+
+The stamps above cannot tell one copy of the game from another. So whenever new
+files arrive (copied in or downloaded), `BuildReset.clearGameDerived` drops the
+conversion, the Input System, the image and the content stamps. The native
+objects are kept, because they are reused by content hash. To replace the game,
+for example after a Silksong update, use Reset and re-port with **Also delete
+the game files** ticked.
 
 The installed game has a separate completion marker, `files/pkg/.built`.
 It holds a signature of the APK's on-device assets and the Unity engine, so an
@@ -129,8 +154,9 @@ must be resumed, not played with new native code and old metadata. Completed
 conversion and native compilation work remain cached. Older completion markers
 are not trusted and need one cached rebuild.
 
-The launcher has filesystem-backed JVM regressions for these checkpoints.
-Run `:app:testReleaseUnitTest --tests dev.silksong.launcher.BuildInstallationTest`
+The launcher has filesystem-backed JVM regressions for these checkpoints and
+for the copy.
+Run `:app:testReleaseUnitTest --tests dev.silksong.launcher.BuildInstallationTest --tests dev.silksong.launcher.DepotCopyTest`
 with the player module's Gradle, the same one used by `dev.sh`; the Android
 Studio-generated wrapper is not supported.
 

@@ -107,6 +107,14 @@ object PackageCompiler {
 
     fun isPresent(root: File): Boolean = File(outputDir(root), ASSEMBLY).length() > 0
 
+    /**
+     * Makes the next build compile the Input System again. It references the
+     * depot's UnityEngine.UI, so new game files can mean a different one.
+     */
+    fun invalidate(root: File) {
+        File(outputDir(root), ASSEMBLY).delete()
+    }
+
     // ── the patches ────────────────────────────────────────────────────────
 
     private const val PATCHES = "SilksongPatches.dll"

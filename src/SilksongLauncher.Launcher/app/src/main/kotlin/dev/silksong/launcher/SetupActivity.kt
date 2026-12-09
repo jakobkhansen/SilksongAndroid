@@ -122,7 +122,7 @@ class SetupActivity : Activity() {
     private var pendingCreds: TokenStore.Credentials? = null
 
     // Which numbered step is running, out of how many. Two when the game is
-    // already on the device, three when it has to be downloaded first.
+    // already in the app, three when it has to be downloaded or copied first.
     private var stepNumber = 0
     private var stepCount = 3
     private var stepTitle = ""
@@ -203,10 +203,10 @@ class SetupActivity : Activity() {
      * The game is built and ready to play.
      *
      * The depot counts, and not only because the build reads it: the content
-     * is never copied inside the app, so a game whose files have been deleted
-     * or moved since it was built is not ready to play, however finished the
-     * build is. Answering yes would send the user to a Play button that starts
-     * a world with nothing in it.
+     * is not part of the build, it is read out of the depot every time the game
+     * runs, so a game whose files have gone since it was built is not ready to
+     * play, however finished the build is. Answering yes would send the user to
+     * a Play button that starts a world with nothing in it.
      */
     private fun isBuilt(): Boolean = try {
         BuildInstallation.isReady(pkgDir, buildSignature) &&
@@ -409,12 +409,17 @@ class SetupActivity : Activity() {
      */
     private fun updateReset(built: Boolean = isBuilt()) {
         val offer = !busy && !built
+        val copying = DepotCopy.pending(this) != null
+        // Also during an unfinished copy, whatever has been built: when the
+        // folder it was coming from has gone, deleting the game's files and
+        // starting again is the way out.
         resetBuild.visibility =
-            if (offer && BuildReset.hasBuild(this)) View.VISIBLE else View.GONE
+            if (offer && (copying || BuildReset.hasBuild(this))) View.VISIBLE else View.GONE
         // Not while the big "choose folder" button is up: the same action
-        // twice on one screen is a question about which one is different.
+        // twice on one screen is a question about which one is different. Nor
+        // in the middle of a copy, which finishes from the folder it started in.
         changeFolder.visibility =
-            if (offer && secondary.visibility != View.VISIBLE) View.VISIBLE else View.GONE
+            if (offer && !copying && secondary.visibility != View.VISIBLE) View.VISIBLE else View.GONE
     }
 
     /**
@@ -431,6 +436,7 @@ class SetupActivity : Activity() {
         val built = isBuilt()
         val haveGame = haveGameFiles()
         val foreign = wrongBuild()
+        val copyPending = DepotCopy.pending(this) != null
 
         when {
             // Ahead of the plain built case, and the only state where this
@@ -454,6 +460,18 @@ class SetupActivity : Activity() {
                 status.text = message ?: "Ready to play."
                 detail.text = ""
                 primary.text = "Play"
+                primary.visibility = View.VISIBLE
+                secondary.visibility = View.GONE
+            }
+            // Before anything about where the game is: part of it is in the app
+            // and the rest is still only in the folder it was copied from, and only
+            // finishing the copy puts it together.
+            copyPending -> {
+                status.text = message ?: "Copying the game into the app did not finish"
+                detail.text = "Some of the game's files have been copied into the app and the rest have " +
+                    "not yet. Continuing picks up where it stopped.\n\n" +
+                    "Leave that folder where it is until this has finished."
+                primary.text = "Continue"
                 primary.visibility = View.VISIBLE
                 secondary.visibility = View.GONE
             }
@@ -484,13 +502,20 @@ class SetupActivity : Activity() {
             }
             readyToPort || haveGame -> {
                 status.text = message ?: "Ready to port Silksong"
+                // A Steam download lands in the app; a folder the user chose is
+                // copied there first.
+                val copying = !readyToPort && depotDir?.let { DepotCopy.isNeeded(this, it) } == true
                 detail.text =
                     "Silksong will now be ported to Android, here on this device.\n\n" +
+                    (if (copying) {
+                        "First the game's files are copied from the folder you chose into the " +
+                            "app, which needs about 8 GB of free space. The folder you chose is not " +
+                            "changed, and once porting is done the app no longer needs it.\n\n"
+                    } else "") +
                     "Some supporting tools are downloaded as part of this, so an internet " +
                     "connection is needed while it runs.\n\n" +
                     "Expect 20-30 minutes on a Snapdragon 8 Gen 2, depending on your network " +
-                    "speed. Keep the app open while it works. Don't delete the game's files " +
-                    "afterwards: they are read from where they are every time you play."
+                    "speed. Keep the app open while it works."
                 primary.text = "Start porting"
                 primary.visibility = View.VISIBLE
                 secondary.visibility = View.GONE
@@ -514,10 +539,10 @@ class SetupActivity : Activity() {
     /**
      * Names the step that is now running, and how many there are.
      *
-     * Three when the game has to be downloaded, two when it is already here.
-     * The stages underneath are finer than this and are shown in the detail
-     * line, but the numbered step is what tells someone how far through the
-     * job they are.
+     * Three when the game has to be downloaded or copied into the app, two when
+     * it is already there. The stages underneath are finer than this and are
+     * shown in the detail line, but the numbered step is what tells someone how
+     * far through the job they are.
      */
     private fun setStep(number: Int, title: String) {
         stepNumber = number
@@ -589,6 +614,7 @@ class SetupActivity : Activity() {
             // still the wrong thing for this screen to do.
             isBuilt() && modsPending() -> startPort()
             isBuilt() -> startLauncher()
+            DepotCopy.pending(this) != null -> startPort()
             readyToPort || haveGameFiles() -> startPort()
             else -> onSteamClicked()
         }
@@ -598,11 +624,10 @@ class SetupActivity : Activity() {
      * "I have the files."
      *
      * The game is eight gigabytes, so the answer cannot be to copy it a second
-     * time into somewhere this app can see. It has to be used where it already
-     * is -- and that means a real path, not a Storage Access Framework URI:
-     * the catalog is repointed at a symlink to the depot's own content tree,
-     * and the retarget rewrites that tree in place through a .NET process.
-     * DepotLocation carries the whole argument.
+     * time into somewhere this app can see. It is copied into the app when the
+     * port starts -- once, and from a real path, not a Storage Access
+     * Framework URI. DepotLocation and DepotCopy carry the
+     * whole argument.
      *
      * So: the system folder picker, resolved to a path, checked before it is
      * kept. Storage permission is asked for first, because without it the
@@ -692,17 +717,13 @@ class SetupActivity : Activity() {
             }
         }
         DepotLocation.remember(this, dir)
-        DepotLocation.writeMarker(dir)
-        // A different folder is a different content tree, and the built game
-        // reads that tree directly rather than a copy. It has almost certainly
-        // never been retargeted -- and the stamp that would say so identifies
-        // a tree by what is in it, so it cannot tell "already done" from
-        // "never seen". Dropping it, and the marker that says the build
-        // finished, sends the user back through a run that redoes the retarget
-        // and skips everything else.
+        // A different folder is a different copy of the game, quite possibly a
+        // different version, so nothing built from the last one can be trusted
+        // with it. The copy into the app, when the port starts, does the same
+        // again; this covers a folder that needs no copying.
         if (moved) {
-            LauncherLog.log("depot moved from $before; the content will be retargeted again")
-            PlayerImage.invalidateContent(Il2cppConverter.rootFor(this))
+            LauncherLog.log("depot changed from $before; what was built from it will be redone")
+            BuildReset.clearGameDerived(Il2cppConverter.rootFor(this))
         }
         message = null
         refresh()
@@ -784,19 +805,14 @@ class SetupActivity : Activity() {
      * Throw the build away and build it again.
      *
      * The same thing the settings screen offers, and deliberately the same
-     * words: this deletes what the build produced and keeps everything that
+     * dialog: this deletes what the build produced and keeps everything that
      * was expensive to fetch, and the sentence people need to read before
      * pressing it should not exist in two versions. It is the recovery from a
      * build that finished wrong, so it belongs on the screen where that is
      * being looked at.
      */
     private fun confirmClearBuild() {
-        android.app.AlertDialog.Builder(this)
-            .setTitle(R.string.settings_clear_build_title)
-            .setMessage(R.string.settings_clear_build_message)
-            .setNegativeButton(R.string.settings_cancel, null)
-            .setPositiveButton(R.string.settings_clear_build_confirm) { _, _ -> clearBuild() }
-            .show()
+        ResetDialog.show(this) { removeGameFiles -> clearBuild(removeGameFiles) }
     }
 
     /**
@@ -804,11 +820,14 @@ class SetupActivity : Activity() {
      * and not cancellable, because a half-deleted build is the state this
      * exists to get out of.
      */
-    private fun clearBuild() {
-        setBusy(true, "Resetting", -1f, "deleting what the build produced")
+    private fun clearBuild(removeGameFiles: Boolean = false) {
+        setBusy(
+            true, "Resetting", -1f,
+            if (removeGameFiles) "deleting the build and the game's files" else "deleting what the build produced",
+        )
         scope.launch {
             val failure = withContext(Dispatchers.IO) {
-                runCatching { BuildReset.clear(this@SetupActivity) }.exceptionOrNull()
+                runCatching { BuildReset.clear(this@SetupActivity, removeGameFiles) }.exceptionOrNull()
             }
             setBusy(false)
             if (failure != null) {
@@ -817,10 +836,10 @@ class SetupActivity : Activity() {
             } else if (haveGameFiles()) {
                 say("Reset. The game will be built again.")
             } else {
-                // The reset forgets which folder the game was in, so this is
-                // now the "where is it" screen and the message has to agree
-                // with the button under it.
-                say("Reset. Choose the folder with the game's files again.")
+                // The game's files went with the build, so this is now the
+                // "where is it" screen and the message has to agree with the
+                // buttons under it.
+                say("Reset. Download the game from Steam, or choose the folder it is in.")
             }
             refresh()
         }
@@ -904,7 +923,8 @@ class SetupActivity : Activity() {
      * after twenty minutes of quiet work.
      */
     private fun startPort() {
-        val creds = if (haveGameFiles()) null else (pendingCreds ?: TokenStore(this).read())
+        val haveGame = haveGameFiles() || DepotCopy.pending(this) != null
+        val creds = if (haveGame) null else (pendingCreds ?: TokenStore(this).read())
         run(download = creds)
     }
 
@@ -929,34 +949,62 @@ class SetupActivity : Activity() {
         // A download goes to the app's own directory and never to a folder the
         // user picked: the resume path deletes files it did not write (see
         // DepotFetcher.dropUnwritten), which is only ever safe somewhere
-        // nothing else lives. When the game is already on the device, that
-        // copy is used wherever it is.
-        val depot = if (download != null) DepotLocation.downloadTarget(this) else depotDir
+        // nothing else lives. A copy already on the device is built from the
+        // app's own directory too, and copied there first when it was chosen
+        // anywhere else -- or the copy that was interrupted is finished.
+        val pendingCopy = DepotCopy.pending(this)
+        val start = when {
+            download != null -> DepotLocation.downloadTarget(this)
+            pendingCopy != null -> pendingCopy.first
+            else -> depotDir
+        }
         val staging = depotStagingDir
-        if (depot == null || staging == null) {
+        if (start == null || staging == null) {
             say("No external storage to work in.")
             return
         }
-        if (download == null && DepotFetcher.isInterrupted(depot)) {
-            LauncherLog.log("depot: the download into $depot did not finish, and there is no sign-in to finish it")
+        if (download == null && pendingCopy == null && DepotFetcher.isInterrupted(start)) {
+            LauncherLog.log("depot: the download into $start did not finish, and there is no sign-in to finish it")
             say("The download did not finish. Sign in to Steam to finish it.")
             return
         }
+        val copying = download == null && DepotCopy.isNeeded(this, start)
+        val copyTo = if (copying) DepotCopy.target(this, start) else null
+        if (copying && copyTo == null) {
+            say("No external storage to work in.")
+            return
+        }
 
-        // Two steps when the game is already here, three when it is not.
-        stepCount = if (download != null) 3 else 2
-        val toolsStep = if (download != null) 2 else 1
+        // Two steps when the game is already in the app, three when it has to
+        // be downloaded or copied there first.
+        stepCount = if (download != null || copying) 3 else 2
+        val toolsStep = stepCount - 1
         val buildStep = toolsStep + 1
 
-        setStep(if (download != null) 1 else toolsStep, "Starting")
+        setStep(if (stepCount == 3) 1 else toolsStep, "Starting")
         setBusy(true, "", -1f, "")
-        LauncherLog.log("depot: $depot, data: ${PlayerImage.depotData(depot)}")
+        LauncherLog.log("depot: $start, data: ${PlayerImage.depotData(start)}")
         // Nothing survives the process being reclaimed, and a screen that
         // sleeps is the most likely way for that to happen during a build
         // nobody is watching. This costs no permission.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         scope.launch {
+            var depot: File = start
             try {
+                // Before anything is touched. An install that reads its folder
+                // in place is copied at its next build, and one without the
+                // room for that must be told so while its build is still
+                // whole -- not after it has been taken apart.
+                if (copyTo != null && pendingCopy == null) {
+                    setBusy(true, "checking free space", -1f, "")
+                    val problem = withContext(Dispatchers.IO) {
+                        DepotCopy.problem(this@SetupActivity, depot, Il2cppConverter.sourcesBytes(out))
+                    }
+                    if (problem != null) {
+                        LauncherLog.log("copy: refused before starting: $problem")
+                        throw java.io.IOException(problem)
+                    }
+                }
                 withContext(Dispatchers.IO) { BuildInstallation.invalidate(pkgDir) }
                 // ── Step 1: the game ──────────────────────────────────────
                 if (download != null && !DepotFetcher.isPresent(depot)) {
@@ -970,6 +1018,19 @@ class SetupActivity : Activity() {
                             DepotFetcher.Event.Done -> Unit
                         }
                     }
+                    // New game files, quite possibly a new version: nothing
+                    // built from the previous ones still counts.
+                    withContext(Dispatchers.IO) { BuildReset.clearGameDerived(out) }
+                }
+                if (copyTo != null) {
+                    setStep(1, "Copying the game files into the app")
+                    // First, not after: nothing built from the old files
+                    // counts once the copy is in, and the generated C++ is
+                    // 1.4 GB the copy can use. The free-space check counted it.
+                    withContext(Dispatchers.IO) { BuildReset.clearGameDerived(out) }
+                    DepotCopy.run(this@SetupActivity, depot)
+                        .collect { setBusy(true, it.step, it.fraction, it.detail) }
+                    depot = copyTo
                 }
 
                 // ── Step 2: the supporting tools ──────────────────────────
@@ -1013,6 +1074,13 @@ class SetupActivity : Activity() {
                 if (stagingDir?.listFiles()?.isNotEmpty() == true) {
                     setBusy(true, "installing the engine", -1f, "")
                     withContext(Dispatchers.IO) { moveStaged() }
+                }
+                // Most of Unity's module is for other players and other CPUs.
+                // Every build, because a module fetched by an older version of
+                // this app arrived whole; a pruned one costs a directory listing.
+                withContext(Dispatchers.IO) {
+                    runCatching { UnityFetcher.prune(unity) }
+                        .onFailure { LauncherLog.log("unity: could not prune the Android module", it) }
                 }
                 if (!ToolchainFetcher.isPresent(tools)) {
                     ToolchainFetcher.fetch(tools).collect { setBusy(true, it.step, it.fraction, it.detail) }
@@ -1078,6 +1146,16 @@ class SetupActivity : Activity() {
                 withContext(Dispatchers.IO) {
                     Mods.markInstalled(out)
                     BuildInstallation.complete(pkgDir, buildSignature)
+                }
+
+                // What the build leaves behind and nothing reads again; see
+                // BuildReset.clearIntermediates. After the build counts as
+                // finished, so that failing here costs space and nothing else.
+                setBusy(true, "cleaning up", -1f, "")
+                withContext(Dispatchers.IO) {
+                    runCatching { BuildReset.clearIntermediates(out) }
+                        .onSuccess { LauncherLog.log("cleanup: freed ${it / 1024 / 1024} MB of build intermediates") }
+                        .onFailure { LauncherLog.log("cleanup: could not delete the build intermediates", it) }
                 }
 
                 readyToPort = false

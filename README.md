@@ -69,10 +69,29 @@ silksong/                          <-- pick THIS one
     └── ...
 ```
 
-**Wherever you put them, leave them there.** The game is several gigabytes of content that
-is never copied into the app: it is read from that folder every time you play, and every
-app update that rebuilds the game reads it too. Deleting or moving the folder stops the
-game from starting. The app leaves a `SILKSONG-DO-NOT-DELETE.txt` in there saying so.
+**The app copies the game files into its own storage** when you start porting, so you need
+about 8 GB of free space for that. Only the `Hollow Knight Silksong_Data` folder is copied, and
+the folder you picked is not changed. Once porting is done the app no longer needs it, so you
+can delete it to get the space back.
+
+The copy inside the app is read every time you play and every time the app rebuilds the game,
+so it stays there. This also means that uninstalling the app, or clearing its storage, deletes
+it (as it does for files downloaded from Steam).
+
+If you set the game up with an earlier version of the app, it reads the game from the folder
+you picked back then. The next time the app rebuilds the game, it copies the files into
+itself first (again about 8 GB free). After that you can delete that folder too.
+
+## Updating the game
+
+When Silksong gets an update, port the new version:
+
+1. Open **Settings → Reset and re-port** and tick **Also delete the game files**.
+2. Download the game from Steam again, or choose a folder with the new Linux files (see
+   above), and press **Start porting**.
+
+Your saves and your Steam sign-in are kept. The app's settings and the game's own settings
+are reset.
 
 ## Mod support (beta)
 

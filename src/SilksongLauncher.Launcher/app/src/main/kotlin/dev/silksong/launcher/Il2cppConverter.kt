@@ -153,6 +153,36 @@ object Il2cppConverter {
             metadata(root).length() > 0 &&
             cppDir(root).listFiles()?.any { it.name.endsWith(".cpp") } == true
 
+    /** Makes the next build convert again: the game's own assemblies have been replaced. */
+    fun invalidate(root: File) {
+        doneMarker(root).delete()
+    }
+
+    /**
+     * Deletes the generated C++ once a build has finished with it, and
+     * returns roughly how much that freed.
+     *
+     * It is ~1.4 GB, and nothing reads it after the compile: every conversion
+     * deletes and regenerates the whole tree, and the compile's own cache is
+     * the objects under obj/, keyed by each source's content hash. All that
+     * keeping it bought was skipping the conversion on a rebuild whose inputs
+     * had not changed, so the cost of this is that such a rebuild converts
+     * again, about four minutes. The marker goes first, so a deletion that is
+     * interrupted can never leave a partial tree that passes for a finished
+     * conversion.
+     */
+    fun dropSources(root: File): Long {
+        invalidate(root)
+        val dir = cppDir(root)
+        val bytes = sourcesBytes(root)
+        dir.deleteRecursively()
+        return bytes
+    }
+
+    /** How much the generated C++ takes up: what [dropSources] would free. */
+    fun sourcesBytes(root: File): Long =
+        cppDir(root).walkTopDown().filter { it.isFile }.sumOf { it.length() }
+
     /**
      * Whether the conversion is older than what it was made from.
      *

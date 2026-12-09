@@ -1,12 +1,16 @@
 // DepotLocation — where the game's own files are, and how the user says so.
 //
-// The app's own external directory is still the answer for a download, and
-// still the first place a hand-copied depot is looked for. What this adds is a
-// second answer: a folder the user picked, anywhere on the device.
+// The app's own external directory is where the game lives: a download goes
+// there, a hand-copied depot is looked for there, and a folder the user picks
+// anywhere else on the device is copied there (DepotCopy) when the port starts.
+// The picked folder is remembered only until then -- and installs set up
+// before the copy existed, which read it in place, are copied at their next
+// build.
 //
-// Why that needs saying at all is that a picked folder cannot be a Storage
+// Why a picked folder needs saying at all is that it cannot be a Storage
 // Access Framework URI. Everything downstream of here wants a real path:
 //
+//   * DepotCopy reads the data directory with File, gigabytes of it;
 //   * the catalog is repointed at <files>/aa, a symlink to the depot's
 //     StreamingAssets/aa, and the engine open()s bundles through it from
 //     native code that has never heard of a content provider;
@@ -66,7 +70,10 @@ object DepotLocation {
      */
     private const val CONTENT_POINTER = "content-path.txt"
 
-    /** Left in a picked folder, because the folder now belongs to the game. */
+    /**
+     * Left in a picked folder by versions that used the folder in place, to
+     * say that it belonged to the game. Removed when the folder is forgotten.
+     */
     private const val MARKER = "SILKSONG-DO-NOT-DELETE.txt"
 
     /**
@@ -131,10 +138,41 @@ object DepotLocation {
     /** True when the game's files are somewhere this app can reach them. */
     fun present(context: Context): Boolean = candidates(context).any { usable(it) }
 
-    /** A folder holding a copy of the game this port can actually be built from. */
+    /**
+     * A folder holding a copy of the game this port can actually be built from.
+     *
+     * Not one that a download or a copy into is still filling: either has the
+     * game's data directory long before it has all of the game.
+     */
     fun usable(dir: File): Boolean =
-        !DepotFetcher.isInterrupted(dir) &&
+        !DepotFetcher.isInterrupted(dir) && !DepotCopy.isUnfinished(dir) &&
             PlayerImage.depotData(dir) != null && PlayerImage.foreignBuild(dir) == null
+
+    /** Whether [dir] is in one of the app's own depot directories, and so already the app's. */
+    fun isAppOwned(context: Context, dir: File): Boolean {
+        val path = canonical(dir)
+        return appDirs(context).any {
+            val root = canonical(it)
+            path == root || path.startsWith("$root/")
+        }
+    }
+
+    /**
+     * The app's depot directory on the same volume as [dir]: where a game in
+     * [dir] is copied to.
+     *
+     * The same volume, so that a game on a memory card stays on the card
+     * rather than needing room on internal storage. The primary directory
+     * otherwise.
+     */
+    fun copyTarget(context: Context, dir: File): File? {
+        val path = canonical(dir)
+        val dirs = appDirs(context)
+        return dirs.firstOrNull { path.startsWith(canonical(it).substringBefore("/Android/data/") + "/") }
+            ?: dirs.firstOrNull()
+    }
+
+    private fun canonical(f: File): String = runCatching { f.canonicalPath }.getOrDefault(f.absolutePath)
 
     // ── the pointer ────────────────────────────────────────────────────────
 
@@ -177,12 +215,14 @@ object DepotLocation {
      * repairs its link from. Leaving the second would have the game linking
      * into a folder the launcher no longer knows about.
      *
-     * Only ever the app's memory of the folder. The folder and its several
-     * gigabytes are the user's own and are not this function's business -- and
-     * a depot the app downloaded itself is not affected at all, since that one
+     * Only ever the app's memory of the folder, and the note an older version
+     * left in it, which stops being true here. The folder and whatever is in
+     * it are the user's own and are not this function's business -- and a
+     * depot in the app's own directory is not affected at all, since that one
      * is found by looking rather than by being remembered.
      */
     fun forget(context: Context) {
+        picked(context)?.let { File(it, MARKER).delete() }
         pointerFile(context)?.delete()
         context.getExternalFilesDir(null)?.let { File(it, CONTENT_POINTER).delete() }
     }
@@ -270,18 +310,9 @@ object DepotLocation {
     /**
      * Why a folder cannot be used, or null when it can.
      *
-     * Both halves matter and they fail differently. Unreadable is usually a
-     * permission that was refused; unwritable matters because the content
-     * retarget rewrites every bundle in place, so a read-only depot fails
-     * minutes into a build rather than here.
-     *
-     * Asked rather than assumed, and that is the point. A removable card is
-     * the obvious suspect -- the platform has spent years narrowing what an
-     * app may do with one -- but a card on a legacy-storage app is not
-     * necessarily read-only: verified on an AYN Thor (Android 13), where the
-     * app wrote its own marker into Documents on the SD card without trouble.
-     * Refusing cards by name would have turned a working setup into an error
-     * message, so the probe decides and the device answers for itself.
+     * Only ever about reading it: the game's files are copied out of the folder
+     * and the folder itself is never written to, so a memory card an app may
+     * read and not write is as good as anywhere else.
      */
     fun problemWith(dir: File): String? {
         if (!dir.isDirectory) {
@@ -297,63 +328,39 @@ object DepotLocation {
             return "$it.\n\nIn Steam, install Silksong for Linux, or download depot " +
                 "${DepotFetcher.DEPOT_ID} with DepotDownloader, and choose that folder instead."
         }
-        if (PlayerImage.depotData(dir) == null) {
+        val data = PlayerImage.depotData(dir)
+        if (data == null) {
             return "no game files in there: ${PlayerImage.depotProblem(dir)}.\n\n" +
                 "What has to be in the folder is \"Hollow Knight Silksong_Data\" and " +
                 "everything beside it, from the game's Linux files."
         }
-        if (!isWritable(contentDir(dir) ?: dir)) {
-            return "that folder cannot be written to, and the game's content has to be " +
-                "converted in place. Some devices keep memory cards read-only for apps; " +
-                "if that folder is on one, copy the game to internal storage instead."
+        // The data directory is copied into the app whole. With the game's
+        // files loose in the chosen folder, that folder IS the data directory:
+        // fine when it is a folder of their own, and not when it is Documents,
+        // which would be copied into the app with everything else in it.
+        if (data == dir && !dir.name.endsWith("_Data") && isTopLevel(dir)) {
+            return "the game's files are loose in that folder rather than in a folder of their " +
+                "own, and the app copies the game's whole folder into itself.\n\n" +
+                "Put them in a folder of their own first, for example ${File(dir, "Silksong")}, " +
+                "and choose that."
         }
         return null
     }
 
-    /** The Addressables tree, which is what the retarget rewrites. */
+    /** A volume's root, or a folder directly in it such as Documents. */
+    private fun isTopLevel(dir: File): Boolean {
+        val path = canonical(dir)
+        val primary = Environment.getExternalStorageDirectory()?.let(::canonical)
+        val below = when {
+            primary != null && path == primary -> ""
+            primary != null && path.startsWith("$primary/") -> path.removePrefix("$primary/")
+            path.startsWith("/storage/") -> path.removePrefix("/storage/").substringAfter('/', "")
+            else -> return false
+        }
+        return !below.contains('/')
+    }
+
+    /** The Addressables tree, which the catalog's link points at. */
     private fun contentDir(depot: File): File? =
         PlayerImage.depotData(depot)?.let { File(it, "StreamingAssets/aa") }?.takeIf { it.isDirectory }
-
-    /**
-     * Whether we may write in a directory, asked by writing in it.
-     *
-     * canWrite() answers from the mode bits, which say yes on a card the
-     * kernel will refuse anyway, so the only reliable question is the real one.
-     */
-    private fun isWritable(dir: File): Boolean = try {
-        val probe = File(dir, ".silksong-write-probe")
-        probe.delete()
-        val ok = probe.createNewFile()
-        probe.delete()
-        ok
-    } catch (t: Throwable) {
-        false
-    }
-
-    /**
-     * Says, in the folder itself, that the folder is now load-bearing.
-     *
-     * The depot is not a copy of anything after this: only the 55 MB player
-     * image is taken inside the app, and the several gigabytes of content stay
-     * here and are read from here every time the game runs. Somebody tidying
-     * up their downloads a month later has no other way to know that.
-     */
-    fun writeMarker(dir: File) {
-        try {
-            File(dir, MARKER).writeText(
-                "Silksong Android is using this folder.\n" +
-                    "\n" +
-                    "The game reads its content straight out of here every time it runs -- " +
-                    "it was not copied into the app, because it is several gigabytes.\n" +
-                    "\n" +
-                    "Deleting or moving this folder will stop the game from starting, and " +
-                    "the app will not be able to update it either. Both mean downloading " +
-                    "the game again and rebuilding it, which takes around half an hour.\n",
-            )
-        } catch (t: Throwable) {
-            // Advisory. A folder that will not take a text file is worth a log
-            // line and nothing more.
-            LauncherLog.log("could not leave a marker in $dir: ${t.message}")
-        }
-    }
 }

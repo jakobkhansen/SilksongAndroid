@@ -573,11 +573,11 @@ class LauncherActivity : Activity() {
     }
 
     private fun launchGame() {
-        // The content is not inside the app: it is the depot's own bundle
+        // The content is not part of the build: it is the depot's own bundle
         // tree, read through <files>/aa every time the game runs, and the
-        // catalog can point nowhere else. So a depot that has been deleted or
-        // moved is checked for here rather than being discovered by the engine
-        // as an empty world, and the link is remade in case it moved.
+        // catalog can point nowhere else. So a depot that has gone is checked
+        // for here rather than being discovered by the engine as an empty
+        // world, and the link is remade in case the depot moved.
         val depot = DepotLocation.resolve(this)?.takeIf { PlayerImage.depotData(it) != null }
         if (depot == null) {
             LauncherLog.log("Launch aborted: the game's files are not on this device")
@@ -653,12 +653,21 @@ class LauncherActivity : Activity() {
         }
         if (ready) return true
         LauncherLog.log("Launch held: the game installation is incomplete or out of date")
+        // An install that reads its game from a folder the user chose is
+        // copied into the app on this rebuild, and that needs room it may
+        // not have. Said here, where the rebuild is agreed to.
+        val copying = DepotLocation.resolve(this)?.let { DepotCopy.isNeeded(this, it) } == true
         android.app.AlertDialog.Builder(this)
             .setTitle("The game needs rebuilding")
             .setMessage(
                 "A previous build did not finish, or the installed game needs updating for this app.\n\n" +
                     "Resume the build before playing. Completed conversion and compilation work " +
-                    "will be reused, and your game files and saves are kept.",
+                    "will be reused, and your game files and saves are kept." +
+                    if (copying) {
+                        "\n\nThis rebuild also copies the game's files into the app, which needs " +
+                            "about 8 GB of free space. The folder you chose is not changed, and " +
+                            "afterwards you can delete it."
+                    } else "",
             )
             .setPositiveButton("Resume build") { _, _ ->
                 startActivity(
@@ -739,24 +748,25 @@ class LauncherActivity : Activity() {
      * The depot has gone since the game was built.
      *
      * Worth a dialog rather than a log line, because from the outside this
-     * looks like the app breaking on its own. The content was never copied
-     * into the app -- it is several gigabytes and stays where the user put it
-     * -- so deleting or moving that folder takes the game with it, and nothing
-     * about the built engine says so.
+     * looks like the app breaking on its own. The content is not part of the
+     * build -- it is several gigabytes, read from the app's own storage or, on
+     * an install from before the game was copied there, from the folder the
+     * user chose -- so losing it takes the game with it, and nothing about the
+     * built engine says so.
      *
-     * Nothing else is lost, and saying that matters: the toolchain, the
-     * conversion and the compiled engine are all still there, so restoring the
-     * folder or picking it again is minutes rather than the half hour the
-     * first build took.
+     * Nothing else is lost, and saying that matters: the toolchain, the engine
+     * and the compiled objects are all still there, so supplying the files
+     * again costs a rebuild and not the downloads of the first run.
      */
     private fun missingGameFiles() {
         android.app.AlertDialog.Builder(this)
             .setTitle("The game's files are missing")
             .setMessage(
-                "Silksong reads its content straight out of the folder you supplied. " +
-                    "That folder is no longer there, so the game cannot start.\n\n" +
-                    "Put it back, or point the app at it again. Everything else that was " +
-                    "built is still here, so it will not have to be done again.",
+                "Silksong reads its content from the game's files every time it starts, and " +
+                    "they are no longer on this device, so the game cannot start.\n\n" +
+                    "Download them from Steam again, or choose a folder with them. The tools " +
+                    "and the engine are still here, so this will not take as long as the " +
+                    "first time.",
             )
             .setPositiveButton("Find the files") { _, _ ->
                 startActivity(Intent(this, SetupActivity::class.java))

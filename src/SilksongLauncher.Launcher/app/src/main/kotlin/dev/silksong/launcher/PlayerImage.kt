@@ -160,6 +160,11 @@ object PlayerImage {
         imageStampFile(root).writeText(imageStamp(root, depot))
     }
 
+    /** Makes the next build assemble the player image again, from new game files. */
+    fun invalidateImage(root: File) {
+        imageStampFile(root).delete()
+    }
+
     private fun contentStampFile(root: File) = File(root, "content.stamp")
 
     /**

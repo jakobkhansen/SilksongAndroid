@@ -215,6 +215,53 @@ object UnityFetcher {
     }
 
     /**
+     * What the build reads out of the Android module, relative to its root.
+     * Everything else in there is never opened on the device.
+     */
+    private val ANDROID_KEEP = listOf(
+        "Data",                                                // engine built-in resources
+        "Variations/il2cpp/Managed",                           // engine assemblies
+        "Variations/il2cpp/Release/Classes",                   // classes.jar, dexed by UnityDex
+        "Variations/il2cpp/Release/Libs/arm64-v8a",            // libunity.so, libmain.so
+        "Variations/il2cpp/Release/StaticLibs/arm64-v8a/baselib.a",
+    )
+
+    /**
+     * Deletes what the device never uses out of the Android module, and
+     * returns how much that freed.
+     *
+     * The module is the one Unity ships for the editor, about 2 GB unpacked,
+     * and the build reads ~40 MB of it ([ANDROID_KEEP]). The rest is the
+     * development player, three other CPU architectures, the Mono player,
+     * debug symbols and Unity's own Gradle and tools -- none of which a re-port
+     * needs, so dropping them costs nothing but a re-download nobody will ask
+     * for. Safe to call on every build: once pruned, there is nothing to walk.
+     *
+     * Only inside the module's own root, found by its arm64 libraries the way
+     * every other reader finds it; if that cannot be found, nothing is touched.
+     */
+    fun prune(root: File): Long {
+        val libs = engineLibsIn(File(root, "android")) ?: return 0
+        val module = generateSequence(libs) { it.parentFile }.drop(5).firstOrNull() ?: return 0
+        if (!File(module, "Variations/il2cpp/Release/Libs/arm64-v8a").isDirectory) return 0
+        val keep = ANDROID_KEEP.map { File(module, it).path }
+        var freed = 0L
+        fun walk(dir: File) {
+            for (child in dir.listFiles().orEmpty()) {
+                val path = child.path
+                when {
+                    keep.any { it == path } -> Unit
+                    keep.any { it.startsWith(path + File.separator) } -> walk(child)
+                    else -> freed += BuildReset.remove(child)
+                }
+            }
+        }
+        walk(module)
+        if (freed > 0) LauncherLog.log("unity: pruned ${freed / 1024 / 1024} MB the device never reads")
+        return freed
+    }
+
+    /**
      * libil2cpp.so is not here: it is the game's own code and is compiled on
      * the device from the depot's assemblies. Only Unity's own two go with it.
      */

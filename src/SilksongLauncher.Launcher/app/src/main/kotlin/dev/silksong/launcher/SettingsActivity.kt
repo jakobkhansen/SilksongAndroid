@@ -147,15 +147,10 @@ class SettingsActivity : Activity() {
      * words for a very different thing.
      */
     private fun confirmClearBuild() {
-        AlertDialog.Builder(this)
-            .setTitle(R.string.settings_clear_build_title)
-            .setMessage(R.string.settings_clear_build_message)
-            .setNegativeButton(R.string.settings_cancel, null)
-            .setPositiveButton(R.string.settings_clear_build_confirm) { _, _ -> clearBuild() }
-            .show()
+        ResetDialog.show(this) { removeGameFiles -> clearBuild(removeGameFiles) }
     }
 
-    private fun clearBuild() {
+    private fun clearBuild(removeGameFiles: Boolean) {
         // Gigabytes across thousands of small files, so not on the main
         // thread -- and not cancellable either, because a half-deleted build
         // is the state this exists to get out of.
@@ -167,7 +162,7 @@ class SettingsActivity : Activity() {
         Thread({
             var error: Throwable? = null
             try {
-                BuildReset.clear(this)
+                BuildReset.clear(this, removeGameFiles)
             } catch (t: Throwable) {
                 error = t
                 LauncherLog.log("could not clear the build", t)
