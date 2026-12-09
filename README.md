@@ -135,6 +135,7 @@ Built and played on device. Links go to the page each was downloaded from.
 - [Bonfire Teleport](https://www.nexusmods.com/hollowknightsilksong/mods/156) (use the normal in-game map to teleport)
 - [Stakes of Marika – Rebirth Anywhere](https://www.nexusmods.com/hollowknightsilksong/mods/46) (partial, no custom spawnpoint)
 - [Healthbar & Damage Show](https://www.nexusmods.com/hollowknightsilksong/mods/28)
+- [Completionist Map](https://www.nexusmods.com/hollowknightsilksong/mods/675)
 
 If a mod is not working for you, feel free to open an issue, but I cannot guarantee that
 all mods will be supported.
