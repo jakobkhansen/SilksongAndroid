@@ -185,6 +185,12 @@ internal sealed class Fixture : IDisposable
         BuildFinallyMethod();
         BuildProtectedReturn();
 
+        var shared = Method(Target, "Static", module.TypeSystem.Void);
+        Parameter(shared, "value", new ByReferenceType(module.TypeSystem.Int32));
+        il = shared.Body.GetILProcessor();
+        Original(il);
+        il.Emit(OpCodes.Ret);
+
         var api = Type(Game, "Api");
         Field(api, "Value");
         var present = Method(api, "Present", module.TypeSystem.Int32);

@@ -30,6 +30,7 @@ internal static class Program
             ("rejected assemblies unavailable to string targets", RejectedStringTarget),
             ("generic member resolution remains best-effort", GenericMembers),
             ("builtin weave survives plugin composition", BuiltinComposition),
+            ("__instance on a static target is null", StaticInstance),
         };
         var failed = 0;
         foreach (var (name, run) in tests)
@@ -428,6 +429,30 @@ internal static class Program
         Equal(11.1f, aspect.Invoke(null, null), "builtin gate still works");
         run.Enable("Post");
         Equal((131, 3), run.Call(1), "plugin weave coexists with builtin");
+    }
+
+    static void StaticInstance()
+    {
+        using var fixture = new Fixture();
+        var plugin = fixture.Plugin("Static", new Patch { Target = "Static", VoidTarget = true });
+        var type = plugin.MainModule.GetType("Fixture.Patch0");
+        var postfix = type.Methods.Single(m => m.Name == "Postfix");
+        postfix.Body.Instructions.Clear();
+        var il = postfix.Body.GetILProcessor();
+        il.Emit(OpCodes.Ldc_I4_1);
+        il.Emit(OpCodes.Stsfld, type.Fields.Single(f => f.Name == "PostfixCalls"));
+        il.Emit(OpCodes.Ldarg, postfix.Parameters.Single(p => p.Name == "__instance"));
+        il.Emit(OpCodes.Ldnull);
+        il.Emit(OpCodes.Ceq);
+        il.Emit(OpCodes.Stsfld, type.Fields.Single(f => f.Name == "InstanceSeen"));
+        il.Emit(OpCodes.Ret);
+        Accepted(fixture.Run(plugin).Single());
+        using var run = fixture.Load();
+        run.Enable("Static");
+        Equal(((int?)null, 2), run.Call(2, "Static"), "static original still runs");
+        Equal(1, run.GameField("OriginalCalls"), "original called once");
+        Equal(1, run.PatchField("Static", "PostfixCalls"), "postfix woven into static target");
+        Equal(1, run.PatchField("Static", "InstanceSeen"), "__instance is null");
     }
 
     static void Structure(Fixture fixture, string name, int resultLocals)
