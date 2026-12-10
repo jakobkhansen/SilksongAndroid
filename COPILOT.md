@@ -154,9 +154,9 @@ must be resumed, not played with new native code and old metadata. Completed
 conversion and native compilation work remain cached. Older completion markers
 are not trusted and need one cached rebuild.
 
-The launcher has filesystem-backed JVM regressions for these checkpoints and
-for the copy.
-Run `:app:testReleaseUnitTest --tests dev.silksong.launcher.BuildInstallationTest --tests dev.silksong.launcher.DepotCopyTest`
+The launcher has filesystem-backed JVM regressions for these checkpoints, for the copy and for
+unpacking GOG's installer.
+Run `:app:testReleaseUnitTest --tests dev.silksong.launcher.BuildInstallationTest --tests dev.silksong.launcher.DepotCopyTest --tests dev.silksong.launcher.GogInstallerTest`
 with the player module's Gradle, the same one used by `dev.sh`; the Android
 Studio-generated wrapper is not supported.
 

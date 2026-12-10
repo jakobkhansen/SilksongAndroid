@@ -738,6 +738,7 @@ object PlayerImage {
         val entries = depot.listFiles().orEmpty().sortedBy { it.name }
         if (entries.isEmpty()) return "that folder is empty"
         if (DepotFetcher.isInterrupted(depot)) return "the download from Steam into it did not finish"
+        if (GogInstaller.isUnfinished(depot)) return "unpacking the GOG installer into it did not finish"
 
         // Before anything about what is missing: this folder holds a complete
         // and correct copy of the game, and naming what is absent from it
@@ -770,6 +771,7 @@ object PlayerImage {
         !depot.isDirectory -> "that folder does not exist yet"
         depot.listFiles().orEmpty().isEmpty() -> "that folder is empty"
         DepotFetcher.isInterrupted(depot) -> "the download from Steam into it did not finish"
+        GogInstaller.isUnfinished(depot) -> "unpacking the GOG installer into it did not finish"
         foreignBuild(depot) != null -> "that is the ${foreignBuild(depot)?.label} build, not the Linux one"
         partialDataDir(depot) != null -> "a data folder is there, but the copy did not finish"
         else -> "no game data in it"

@@ -141,11 +141,11 @@ object DepotLocation {
     /**
      * A folder holding a copy of the game this port can actually be built from.
      *
-     * Not one that a download or a copy into is still filling: either has the
-     * game's data directory long before it has all of the game.
+     * Not one that a download, a copy or an unpack into is still filling: each
+     * has the game's data directory long before it has all of the game.
      */
     fun usable(dir: File): Boolean =
-        !DepotFetcher.isInterrupted(dir) && !DepotCopy.isUnfinished(dir) &&
+        !DepotFetcher.isInterrupted(dir) && !DepotCopy.isUnfinished(dir) && !GogInstaller.isUnfinished(dir) &&
             PlayerImage.depotData(dir) != null && PlayerImage.foreignBuild(dir) == null
 
     /** Whether [dir] is in one of the app's own depot directories, and so already the app's. */

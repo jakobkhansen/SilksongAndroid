@@ -98,6 +98,7 @@ class SetupActivity : Activity() {
         private const val REQ_LOGIN = 1
         private const val REQ_PICK_DEPOT = 2
         private const val REQ_STORAGE = 3
+        private const val REQ_PICK_INSTALLER = 4
     }
 
     private lateinit var header: TextView
@@ -367,7 +368,7 @@ class SetupActivity : Activity() {
             gravity = Gravity.END
         }
         resetBuild = quietButton("Reset build") { confirmClearBuild() }
-        changeFolder = quietButton("Change folder") { chooseFolder() }
+        changeFolder = quietButton("Change game files") { chooseSource() }
         quiet.addView(changeFolder)
         quiet.addView(resetBuild)
         quiet.addView(quietButton("View logs") {
@@ -409,10 +410,10 @@ class SetupActivity : Activity() {
      */
     private fun updateReset(built: Boolean = isBuilt()) {
         val offer = !busy && !built
-        val copying = DepotCopy.pending(this) != null
-        // Also during an unfinished copy, whatever has been built: when the
-        // folder it was coming from has gone, deleting the game's files and
-        // starting again is the way out.
+        val copying = DepotCopy.pending(this) != null || GogInstaller.pending(this) != null
+        // Also during an unfinished copy or unpack, whatever has been built:
+        // when the folder or installer it was coming from has gone, deleting
+        // the game's files and starting again is the way out.
         resetBuild.visibility =
             if (offer && (copying || BuildReset.hasBuild(this))) View.VISIBLE else View.GONE
         // Not while the big "choose folder" button is up: the same action
@@ -437,6 +438,8 @@ class SetupActivity : Activity() {
         val haveGame = haveGameFiles()
         val foreign = wrongBuild()
         val copyPending = DepotCopy.pending(this) != null
+        val unpackPending = GogInstaller.pending(this) != null
+        val installerChosen = GogInstaller.chosen(this) != null
 
         when {
             // Ahead of the plain built case, and the only state where this
@@ -475,6 +478,36 @@ class SetupActivity : Activity() {
                 primary.visibility = View.VISIBLE
                 secondary.visibility = View.GONE
             }
+            // The same, for an installer. Choosing it again is offered because
+            // the installer is a single file in Downloads, and moving or
+            // re-downloading it is the likeliest reason the unpack cannot go on.
+            unpackPending -> {
+                status.text = message ?: "Unpacking the GOG installer did not finish"
+                detail.text = "Some of the game's files have been unpacked into the app and the rest " +
+                    "have not yet. Continuing picks up where it stopped.\n\n" +
+                    "Leave the installer where it is until this has finished. If it has moved, " +
+                    "choose it again."
+                primary.text = "Continue"
+                primary.visibility = View.VISIBLE
+                secondary.text = "Choose installer"
+                secondary.visibility = View.VISIBLE
+            }
+            // Ahead of any copy of the game already found: picking an installer
+            // is choosing it over that one.
+            installerChosen -> {
+                status.text = message ?: "Ready to port Silksong"
+                detail.text = portingDetail(
+                    "First the game's files are unpacked from the GOG installer you chose into the " +
+                        "app, which needs about 8.5 GB of free space. The installer is not changed, " +
+                        "and once porting is done the app no longer needs it.\n\n",
+                )
+                primary.text = "Start porting"
+                primary.visibility = View.VISIBLE
+                // The way back: without it, an installer that has since been
+                // deleted would leave this the only screen, and Steam out of reach.
+                secondary.text = "Forget installer"
+                secondary.visibility = View.VISIBLE
+            }
             // Ahead of "ready to port", and ahead of a Steam download that
             // would otherwise unpack the Linux depot on top of this one and
             // leave a folder that is half of each.
@@ -485,9 +518,10 @@ class SetupActivity : Activity() {
                 detail.text = "Found in\n${where.absolutePath}\n\n" +
                     "This port is built from the Linux version, depot " +
                     "${DepotFetcher.DEPOT_ID}. Install Silksong for Linux in Steam, or " +
-                    "download that depot with DepotDownloader, then point this at it."
+                    "download that depot with DepotDownloader, then point this at it. " +
+                    "GOG's Linux installer (.sh) works too."
                 primary.visibility = View.GONE
-                secondary.text = "Choose folder"
+                secondary.text = "Choose files"
                 secondary.visibility = View.VISIBLE
             }
             !readyToPort && !haveGame && downloadInterrupted() -> {
@@ -497,7 +531,7 @@ class SetupActivity : Activity() {
                     "Downloading again picks up where it stopped rather than starting over."
                 primary.text = if (signedIn()) "Download from Steam" else "Sign in to Steam"
                 primary.visibility = View.VISIBLE
-                secondary.text = "Choose folder"
+                secondary.text = "Choose files"
                 secondary.visibility = View.VISIBLE
             }
             readyToPort || haveGame -> {
@@ -505,17 +539,13 @@ class SetupActivity : Activity() {
                 // A Steam download lands in the app; a folder the user chose is
                 // copied there first.
                 val copying = !readyToPort && depotDir?.let { DepotCopy.isNeeded(this, it) } == true
-                detail.text =
-                    "Silksong will now be ported to Android, here on this device.\n\n" +
-                    (if (copying) {
+                detail.text = portingDetail(
+                    if (copying) {
                         "First the game's files are copied from the folder you chose into the " +
                             "app, which needs about 8 GB of free space. The folder you chose is not " +
                             "changed, and once porting is done the app no longer needs it.\n\n"
-                    } else "") +
-                    "Some supporting tools are downloaded as part of this, so an internet " +
-                    "connection is needed while it runs.\n\n" +
-                    "Expect 20-30 minutes on a Snapdragon 8 Gen 2, depending on your network " +
-                    "speed. Keep the app open while it works."
+                    } else "",
+                )
                 primary.text = "Start porting"
                 primary.visibility = View.VISIBLE
                 secondary.visibility = View.GONE
@@ -523,11 +553,12 @@ class SetupActivity : Activity() {
             else -> {
                 status.text = message ?: "Where is your copy of Silksong?"
                 detail.text = "Sign in to Steam to download it, or choose the folder you " +
-                    "copied the game's Linux files into.\n\n" +
-                    "Copying them to\n${depotDir?.absolutePath ?: "external storage"}\nworks too."
+                    "copied the game's Linux files into, or the Linux installer (.sh) you " +
+                    "downloaded from GOG.\n\n" +
+                    "Copying the files to\n${depotDir?.absolutePath ?: "external storage"}\nworks too."
                 primary.text = if (signedIn()) "Download from Steam" else "Sign in to Steam"
                 primary.visibility = View.VISIBLE
-                secondary.text = "Choose folder"
+                secondary.text = "Choose files"
                 secondary.visibility = View.VISIBLE
             }
         }
@@ -535,6 +566,14 @@ class SetupActivity : Activity() {
         secondary.isEnabled = true
         updateReset(built)
     }
+
+    /** What "Start porting" leads to, with [first] said before the rest. */
+    private fun portingDetail(first: String): String =
+        "Silksong will now be ported to Android, here on this device.\n\n" + first +
+            "Some supporting tools are downloaded as part of this, so an internet " +
+            "connection is needed while it runs.\n\n" +
+            "Expect 20-30 minutes on a Snapdragon 8 Gen 2, depending on your network " +
+            "speed. Keep the app open while it works."
 
     /**
      * Names the step that is now running, and how many there are.
@@ -615,6 +654,7 @@ class SetupActivity : Activity() {
             isBuilt() && modsPending() -> startPort()
             isBuilt() -> startLauncher()
             DepotCopy.pending(this) != null -> startPort()
+            GogInstaller.source(this) != null -> startPort()
             readyToPort || haveGameFiles() -> startPort()
             else -> onSteamClicked()
         }
@@ -645,10 +685,106 @@ class SetupActivity : Activity() {
             startLauncher()
             return
         }
+        // "Choose installer", to find the one an unfinished unpack came from.
+        if (GogInstaller.pending(this) != null) {
+            pickInstaller()
+            return
+        }
+        // "Forget installer": back to wherever the screen was before it.
+        if (GogInstaller.chosen(this) != null) {
+            GogInstaller.forgetChoice(this)
+            LauncherLog.log("gog: installer choice forgotten")
+            message = null
+            refresh()
+            return
+        }
         refresh()
         if (haveGameFiles()) return
         for (dir in depotDirs) LauncherLog.log("depot $dir: ${PlayerImage.depotProblem(dir)}")
-        chooseFolder()
+        chooseSource()
+    }
+
+    /**
+     * A folder, or GOG's installer: two pickers, because the system's folder
+     * picker cannot select a file and its file picker cannot select a folder.
+     */
+    private fun chooseSource() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Where are the game's files?")
+            .setItems(
+                arrayOf(
+                    "A folder with the game's Linux files",
+                    "The Linux installer from GOG (.sh file)",
+                ),
+            ) { _, which -> if (which == 0) chooseFolder() else pickInstaller() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** No storage permission needed: the picker grants this one file. */
+    private fun pickInstaller() {
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(GogInstaller.pickIntent(), REQ_PICK_INSTALLER)
+        } catch (t: Throwable) {
+            LauncherLog.log("no file picker on this device", t)
+            say("This device has no file picker.")
+        }
+    }
+
+    /**
+     * Checked before it is kept, so that the wrong file is turned away while
+     * the person who picked it is still looking -- not half an hour into a
+     * port. Reading the installer's index is quick, but it is I/O through a
+     * content provider, so not on the main thread.
+     */
+    private fun onInstallerPicked(uri: Uri?) {
+        if (uri == null) {
+            refresh()
+            return
+        }
+        // Without it the grant ends with this activity, and an unpack resumed
+        // after the app was closed could not open the installer again.
+        runCatching {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }.onFailure { LauncherLog.log("gog: could not keep access to $uri: $it") }
+        LauncherLog.log("picked installer $uri")
+        // Busy, not merely disabled buttons: onResume follows this callback and
+        // refreshes the screen, which would hand the buttons back mid-check --
+        // and a port started from them would be overtaken by this choice when
+        // it lands. Busy is what refresh, onResume and the quiet buttons respect.
+        busy = true
+        primary.isEnabled = false
+        secondary.isEnabled = false
+        updateReset(built = false)
+        status.text = "Checking the installer…"
+        detail.text = ""
+        scope.launch {
+            val problem = try {
+                withContext(Dispatchers.IO) { GogInstaller.check(this@SetupActivity, uri) }
+            } finally {
+                busy = false
+            }
+            if (problem != null) {
+                LauncherLog.log("gog: rejected the installer: $problem")
+                runCatching {
+                    contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                refresh()
+                say("That file cannot be used.")
+                detail.text = problem.replaceFirstChar { it.uppercase() } + "."
+                return@launch
+            }
+            try {
+                withContext(Dispatchers.IO) { GogInstaller.choose(this@SetupActivity, uri) }
+            } catch (e: java.io.IOException) {
+                refresh()
+                say("Could not use that installer: ${e.message}")
+                return@launch
+            }
+            message = null
+            refresh()
+        }
     }
 
     /** Ask for what the picker needs, then open it. */
@@ -717,6 +853,8 @@ class SetupActivity : Activity() {
             }
         }
         DepotLocation.remember(this, dir)
+        // A folder now, so not the installer picked before it.
+        GogInstaller.forgetChoice(this)
         // A different folder is a different copy of the game, quite possibly a
         // different version, so nothing built from the last one can be trusted
         // with it. The copy into the app, when the port starts, does the same
@@ -839,7 +977,7 @@ class SetupActivity : Activity() {
                 // The game's files went with the build, so this is now the
                 // "where is it" screen and the message has to agree with the
                 // buttons under it.
-                say("Reset. Download the game from Steam, or choose the folder it is in.")
+                say("Reset. Download the game from Steam, or choose the folder or GOG installer it is in.")
             }
             refresh()
         }
@@ -868,6 +1006,10 @@ class SetupActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQ_PICK_DEPOT) {
             onDepotPicked(if (resultCode == RESULT_OK) data?.data else null)
+            return
+        }
+        if (requestCode == REQ_PICK_INSTALLER) {
+            onInstallerPicked(if (resultCode == RESULT_OK) data?.data else null)
             return
         }
         if (requestCode != REQ_LOGIN) return
@@ -923,7 +1065,7 @@ class SetupActivity : Activity() {
      * after twenty minutes of quiet work.
      */
     private fun startPort() {
-        val haveGame = haveGameFiles() || DepotCopy.pending(this) != null
+        val haveGame = haveGameFiles() || DepotCopy.pending(this) != null || GogInstaller.source(this) != null
         val creds = if (haveGame) null else (pendingCreds ?: TokenStore(this).read())
         run(download = creds)
     }
@@ -951,10 +1093,15 @@ class SetupActivity : Activity() {
         // DepotFetcher.dropUnwritten), which is only ever safe somewhere
         // nothing else lives. A copy already on the device is built from the
         // app's own directory too, and copied there first when it was chosen
-        // anywhere else -- or the copy that was interrupted is finished.
-        val pendingCopy = DepotCopy.pending(this)
+        // anywhere else -- or the copy that was interrupted is finished. An
+        // installer from GOG is unpacked into the app's own directory as well,
+        // and when one is chosen it is what the game is built from.
+        val unpackFrom = if (download == null) GogInstaller.source(this) else null
+        val unpackTo = if (unpackFrom != null) GogInstaller.target(this) else null
+        val pendingCopy = if (unpackFrom == null) DepotCopy.pending(this) else null
         val start = when {
             download != null -> DepotLocation.downloadTarget(this)
+            unpackFrom != null -> unpackTo
             pendingCopy != null -> pendingCopy.first
             else -> depotDir
         }
@@ -963,12 +1110,12 @@ class SetupActivity : Activity() {
             say("No external storage to work in.")
             return
         }
-        if (download == null && pendingCopy == null && DepotFetcher.isInterrupted(start)) {
+        if (download == null && pendingCopy == null && unpackFrom == null && DepotFetcher.isInterrupted(start)) {
             LauncherLog.log("depot: the download into $start did not finish, and there is no sign-in to finish it")
             say("The download did not finish. Sign in to Steam to finish it.")
             return
         }
-        val copying = download == null && DepotCopy.isNeeded(this, start)
+        val copying = download == null && unpackFrom == null && DepotCopy.isNeeded(this, start)
         val copyTo = if (copying) DepotCopy.target(this, start) else null
         if (copying && copyTo == null) {
             say("No external storage to work in.")
@@ -976,8 +1123,8 @@ class SetupActivity : Activity() {
         }
 
         // Two steps when the game is already in the app, three when it has to
-        // be downloaded or copied there first.
-        stepCount = if (download != null || copying) 3 else 2
+        // be downloaded, copied or unpacked there first.
+        stepCount = if (download != null || copying || unpackFrom != null) 3 else 2
         val toolsStep = stepCount - 1
         val buildStep = toolsStep + 1
 
@@ -1002,6 +1149,16 @@ class SetupActivity : Activity() {
                     }
                     if (problem != null) {
                         LauncherLog.log("copy: refused before starting: $problem")
+                        throw java.io.IOException(problem)
+                    }
+                }
+                if (unpackFrom != null) {
+                    setBusy(true, "checking the installer and free space", -1f, "")
+                    val problem = withContext(Dispatchers.IO) {
+                        GogInstaller.problem(this@SetupActivity, unpackFrom, Il2cppConverter.sourcesBytes(out))
+                    }
+                    if (problem != null) {
+                        LauncherLog.log("gog: refused before starting: $problem")
                         throw java.io.IOException(problem)
                     }
                 }
@@ -1031,6 +1188,13 @@ class SetupActivity : Activity() {
                     DepotCopy.run(this@SetupActivity, depot)
                         .collect { setBusy(true, it.step, it.fraction, it.detail) }
                     depot = copyTo
+                }
+                if (unpackFrom != null) {
+                    setStep(1, "Unpacking the GOG installer")
+                    // First, for the same reasons as the copy above.
+                    withContext(Dispatchers.IO) { BuildReset.clearGameDerived(out) }
+                    GogInstaller.unpack(this@SetupActivity, unpackFrom)
+                        .collect { setBusy(true, it.step, it.fraction, it.detail) }
                 }
 
                 // ── Step 2: the supporting tools ──────────────────────────

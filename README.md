@@ -1,7 +1,7 @@
 # Silksong Android
 
-**Hollow Knight: Silksong** Android port with dual-screen capabilites and optional
-Steam integration for game files and cloud saves.
+**Hollow Knight: Silksong** Android port with dual-screen capabilites, optional
+Steam integration for game files and cloud saves, and support for the GOG version.
 
 <p align="center">
   <img src="docs/icon.png" alt="Silksong Android app icon" width="180" />
@@ -18,8 +18,9 @@ Steam integration for game files and cloud saves.
 
 - **Dual screen**: Full implementation of the in-game menu for dual screen devices. Show map, use items, change your crest and more
 - **Steam integration (optional)**: Sign in to Steam if you want the app to download game files and/or your Steam cloud saves for you
+- **GOG support**: Own the game on GOG? Pick its Linux installer (`.sh`) and the app unpacks the game from it (see [Using the GOG installer](#using-the-gog-installer))
 - **High performance**: Compiles to native arm64 via IL2CPP and uses Vulkan shaders
-- **Fully open source and legal**: Supply your own game files either manually or through Steam sign-in (the app downloads them for you)
+- **Fully open source and legal**: Supply your own game files manually, through Steam sign-in (the app downloads them for you), or with the Linux installer from GOG
 - **Compilation on device**: Download the APK and supply the game files, porting happens on device (20–30 min on Snapdragon 8 Gen 2)
 - **Mod support (beta)**: BepInEx 5 plugin support (see [Mod support](#modsupport))
 - **QoL settings**: Skip intro, set resolution, auto upload/download cloud saves etc.
@@ -32,7 +33,8 @@ Steam integration for game files and cloud saves.
    [Releases](https://github.com/jakobkhansen/SilksongAndroid/releases/latest)
    and install it.
 2. Supply your own game files. Either copy them across from your PC yourself,
-   or let the app fetch them for you by signing in to Steam.
+   let the app fetch them for you by signing in to Steam, or pick the Linux
+   installer you downloaded from GOG.
 3. Press the button. The app fetches everything it needs and builds the game.
    The build takes 20–30 minutes on a Snapdragon 8 Gen 2.
 4. Play!
@@ -52,7 +54,8 @@ DepotDownloader -app 1030300 -depot 1030303 -username <your account> -password <
 ```
 
 Copy the whole `silksong` folder onto the device, as long as it is on
-the device's own storage. Then press **Choose folder** in the app and pick it.
+the device's own storage. Then press **Choose files** in the app, choose the folder option and
+pick it.
 
 ```
 silksong/                          <-- pick THIS one
@@ -70,25 +73,27 @@ silksong/                          <-- pick THIS one
 ```
 
 **The app copies the game files into its own storage** when you start porting, so you need
-about 8 GB of free space for that. Only the `Hollow Knight Silksong_Data` folder is copied, and
-the folder you picked is not changed. Once porting is done the app no longer needs it, so you
+about 8 GB of free space for that. Once porting is done the app no longer needs it, so you
 can delete it to get the space back.
 
-The copy inside the app is read every time you play and every time the app rebuilds the game,
-so it stays there. This also means that uninstalling the app, or clearing its storage, deletes
-it (as it does for files downloaded from Steam).
+If you set the game up with an earlier version of the app that didn't copy (2.2.0 or
+earlier), it will copy the files on the next rebuild. After that you can delete that
+folder too.
 
-If you set the game up with an earlier version of the app, it reads the game from the folder
-you picked back then. The next time the app rebuilds the game, it copies the files into
-itself first (again about 8 GB free). After that you can delete that folder too.
+### Using the GOG installer
+
+If you own Silksong on GOG, download its **Linux** installer
+(`hollow_knight_silksong_<version>.sh`, about 2.5 GB) from your GOG library onto the device.
+Then press **Choose files** in the app, choose **The Linux installer from GOG** and pick the
+`.sh` file. Don't run or unpack the installer yourself; the app does that.
 
 ## Updating the game
 
 When Silksong gets an update, port the new version:
 
 1. Open **Settings → Reset and re-port** and tick **Also delete the game files**.
-2. Download the game from Steam again, or choose a folder with the new Linux files (see
-   above), and press **Start porting**.
+2. Download the game from Steam again, or choose a folder or GOG installer with the new Linux
+   files (see above), and press **Start porting**.
 
 Your saves and your Steam sign-in are kept. The app's settings and the game's own settings
 are reset.
