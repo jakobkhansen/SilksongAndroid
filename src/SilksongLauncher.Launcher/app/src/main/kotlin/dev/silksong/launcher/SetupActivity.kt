@@ -123,6 +123,10 @@ class SetupActivity : Activity() {
     private lateinit var secondary: Button
     private lateinit var resetBuild: Button
     private lateinit var changeFolder: Button
+    private lateinit var tertiary: Button
+
+    /** The secondary button is "Sign in to GOG" (the first screen), set by [refresh]. */
+    private var secondaryIsGog = false
     private var busy = false
     // Opened from the app icon, and not yet forwarded on. Cleared at the first
     // onResume, so only that forward can carry the launcher's auto-launch.
@@ -380,10 +384,22 @@ class SetupActivity : Activity() {
             setTextColor(Color.parseColor("#0D0A0B"))
             setPadding(paddingLeft, dp(16), paddingRight, dp(16))
         }
+        // Only on the first screen: "Supply manually", beside the two sign-ins.
+        tertiary = Button(this).apply {
+            text = "Supply manually"
+            setOnClickListener { chooseManually() }
+            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#B4AEB2"))
+            setTextColor(Color.parseColor("#0D0A0B"))
+            setPadding(paddingLeft, dp(16), paddingRight, dp(16))
+            visibility = View.GONE
+        }
         buttons.addView(primary, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
             marginEnd = dp(10)
         })
         buttons.addView(secondary, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        buttons.addView(tertiary, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginStart = dp(10)
+        })
         root.addView(buttons)
 
         // Below the actions, small and quiet, but on THIS screen rather than
@@ -480,6 +496,8 @@ class SetupActivity : Activity() {
         val unpackPending = GogInstaller.pending(this) != null
         val installerChosen = GogInstaller.chosen(this) != null
         val gogPartial = GogFetcher.partial(this) != null
+        secondaryIsGog = false
+        tertiary.visibility = View.GONE
 
         when {
             // Ahead of the plain built case, and the only state where this
@@ -621,14 +639,18 @@ class SetupActivity : Activity() {
             }
             else -> {
                 status.text = message ?: "Where is your copy of Silksong?"
-                detail.text = "Sign in to Steam to download it. Under More options you can " +
-                    "download it from GOG instead, or choose the Linux installer (.sh) you " +
-                    "downloaded from GOG, or the folder you copied the game's Linux files into.\n\n" +
+                detail.text = "Sign in to Steam or GOG to download it, or supply it yourself: the " +
+                    "folder you copied the game's Linux files into, or the Linux installer (.sh) " +
+                    "you downloaded from GOG.\n\n" +
                     "Copying the files to\n${depotDir?.absolutePath ?: "external storage"}\nworks too."
                 primary.text = if (signedIn()) "Download from Steam" else "Sign in to Steam"
                 primary.visibility = View.VISIBLE
-                secondary.text = "More options"
+                // The three ways in, side by side, rather than one of them
+                // and a list.
+                secondaryIsGog = true
+                secondary.text = if (GogAuth.isSignedIn(this)) "Download from GOG" else "Sign in to GOG"
                 secondary.visibility = View.VISIBLE
+                tertiary.visibility = View.VISIBLE
             }
         }
         primary.isEnabled = true
@@ -668,6 +690,7 @@ class SetupActivity : Activity() {
         if (running) message = null
         primary.visibility = if (running) View.GONE else View.VISIBLE
         secondary.visibility = if (running) View.GONE else View.VISIBLE
+        if (running) tertiary.visibility = View.GONE
         updateReset()
         progress.visibility = if (running) View.VISIBLE else View.INVISIBLE
         stepLabel.visibility = if (running && stepNumber > 0) View.VISIBLE else View.GONE
@@ -751,6 +774,11 @@ class SetupActivity : Activity() {
      * works. Nobody who already copied the game there has to do anything.
      */
     private fun onSecondary() {
+        // "Sign in to GOG" / "Download from GOG", on the first screen.
+        if (secondaryIsGog) {
+            onGogClicked()
+            return
+        }
         // "Play anyway", which is the only thing this button is when a build
         // exists: the folder picker is never offered beside one, because the
         // depot is part of isBuilt.
@@ -801,6 +829,19 @@ class SetupActivity : Activity() {
         )
         android.app.AlertDialog.Builder(this)
             .setTitle("Where should the game come from?")
+            .setItems(options.map { it.first }.toTypedArray()) { _, which -> options[which].second() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** "Supply manually": the two ways of handing over files already on the device. */
+    private fun chooseManually() {
+        val options = listOf(
+            "A folder with the game's Linux files" to ::chooseFolder,
+            "The Linux installer from GOG (.sh file)" to ::pickInstaller,
+        )
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Where are the game files?")
             .setItems(options.map { it.first }.toTypedArray()) { _, which -> options[which].second() }
             .setNegativeButton("Cancel", null)
             .show()

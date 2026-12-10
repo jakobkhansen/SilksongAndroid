@@ -51,7 +51,7 @@ DepotDownloader -app 1030300 -depot 1030303 -username <your account> -password <
 ```
 
 Copy the whole `silksong` folder onto the device, as long as it is on
-the device's own storage. Then press **More options** in the app, choose the folder option and
+the device's own storage. Then press **Supply manually** in the app, choose the folder option and
 pick it.
 
 ```
@@ -79,13 +79,13 @@ folder too.
 
 ### GOG
 
-If you own Silksong on GOG, press **More options → Sign in to GOG and download** in the app.
+If you own Silksong on GOG, press **Sign in to GOG** in the app.
 Sign in on GOG's own page; the app checks that your account owns the game, downloads its
 **Linux** installer (about 2.5 GB) and unpacks it. That needs about 11 GB of free space while
 it runs, and the installer is deleted once it has been unpacked.
 
 You can also download the Linux installer (`hollow_knight_silksong_<version>.sh`) from your GOG
-library yourself, put it on the device, press **More options**, choose **The Linux installer
+library yourself, put it on the device, press **Supply manually**, choose **The Linux installer
 from GOG** and pick the `.sh` file. Don't run or unpack the installer yourself; the app does that.
 
 ## Updating the game
