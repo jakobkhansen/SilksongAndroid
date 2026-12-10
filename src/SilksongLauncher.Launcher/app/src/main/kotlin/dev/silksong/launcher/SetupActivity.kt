@@ -803,6 +803,9 @@ class SetupActivity : Activity() {
         }
         withGog("Signing in to GOG…") {
             GogAuth.authenticateWithCode(this@SetupActivity, code)
+            // One account at a time: GOG's sign-in is also the cloud-save
+            // account now, so Steam's goes (CloudAccount).
+            CloudAccount.signedInToGog(this@SetupActivity)
             checkGogLibrary()
         }
     }
@@ -1169,7 +1172,7 @@ class SetupActivity : Activity() {
             return
         }
         val creds = TokenStore.Credentials(account, token)
-        TokenStore(this).write(creds)
+        CloudAccount.signedInToSteam(this, creds)
         offerToPort(creds)
     }
 
@@ -1522,6 +1525,15 @@ class SetupActivity : Activity() {
                 // GOG has dropped the sign-in: back to the screen that asks
                 // for it, not one whose Start button would fail the same way.
                 if (t is GogAuth.SignInNeeded) readyToPortGog = false
+                // The same for Steam: a token Steam refuses is cleared, so
+                // the screen offers "Sign in to Steam" rather than a download
+                // that will be refused again.
+                if (download != null && generateSequence(t) { it.cause }.any { it is SteamSession.SignInExpired }) {
+                    TokenStore(this@SetupActivity).clear()
+                    LauncherLog.log("Steam no longer accepts the saved sign-in; signed out")
+                    pendingCreds = null
+                    readyToPort = false
+                }
                 say("Failed: ${t.message}")
             } finally {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

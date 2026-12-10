@@ -134,6 +134,64 @@ object GogAuth {
         write(context, json)
     }
 
+    // ── a game's own client, for its cloud storage ─────────────────────────
+
+    private const val GAME_CLIENT_SLOT = "game-client"
+    private fun gameSlot(clientId: String) = "game:$clientId"
+
+    /** The game's client id and secret, once GogCloudStore has found them. */
+    fun gameClient(context: Context): Pair<String, String>? {
+        val json = store(context).readString(GAME_CLIENT_SLOT)?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val id = json?.optString("clientId").orEmpty()
+        val secret = json?.optString("clientSecret").orEmpty()
+        return if (id.isNotEmpty() && secret.isNotEmpty()) id to secret else null
+    }
+
+    fun keepGameClient(context: Context, clientId: String, clientSecret: String) {
+        store(context).writeString(GAME_CLIENT_SLOT, JSONObject().put("clientId", clientId).put("clientSecret", clientSecret).toString())
+    }
+
+    /**
+     * A token for a game's own client, which is what its cloud storage takes.
+     *
+     * Got the way Galaxy and GameNative get it: Galaxy's refresh token,
+     * exchanged at the token endpoint under the game's client id and secret.
+     * Kept per client and reused until it runs out; Galaxy's own token is
+     * not touched.
+     */
+    suspend fun gameCredentials(
+        context: Context,
+        clientId: String,
+        clientSecret: String,
+        force: Boolean = false,
+    ): Credentials =
+        withContext(Dispatchers.IO) {
+            val kept = if (force) null else store(context).readString(gameSlot(clientId))?.let { runCatching { JSONObject(it) }.getOrNull() }
+            if (kept != null) {
+                val expires = kept.optDouble("loginTime", 0.0) + kept.optInt("expires_in", 0)
+                if (System.currentTimeMillis() / 1000.0 < expires - EXPIRY_MARGIN_S) return@withContext credentialsFrom(kept)
+            }
+            // Through credentials(), so that a Galaxy token that has run out is
+            // refreshed -- and its refresh token rotated -- before it is used.
+            credentials(context)
+            val refreshToken = read(context)?.optString("refresh_token").orEmpty()
+            if (refreshToken.isEmpty()) throw SignInNeeded("not signed in to GOG")
+            val json = try {
+                token(clientId, clientSecret, "grant_type" to "refresh_token", "refresh_token" to refreshToken)
+            } catch (e: HttpError) {
+                if (e.code in 400..499) {
+                    // Galaxy's refresh token is what was refused, so the whole
+                    // sign-in is gone, not only this game's part of it.
+                    signOut(context)
+                    throw SignInNeeded("GOG no longer accepts the sign-in. Sign in to GOG again")
+                }
+                throw e
+            }
+            json.put("loginTime", System.currentTimeMillis() / 1000.0)
+            store(context).writeString(gameSlot(clientId), json.toString())
+            credentialsFrom(json)
+        }
+
     private fun credentialsFrom(json: JSONObject): Credentials {
         val access = json.optString("access_token")
         val user = json.optString("user_id")
@@ -143,11 +201,14 @@ object GogAuth {
 
     class HttpError(val code: Int, message: String) : IOException(message)
 
-    /** A GET to auth.gog.com/token with the client's credentials and [params], as Galaxy makes it. */
-    private fun token(vararg params: Pair<String, String>): JSONObject {
+    /** A GET to auth.gog.com/token with Galaxy's client and [params], as Galaxy makes it. */
+    private fun token(vararg params: Pair<String, String>): JSONObject = token(CLIENT_ID, CLIENT_SECRET, *params)
+
+    /** The same for any client: Galaxy's, or a game's own. */
+    private fun token(clientId: String, clientSecret: String, vararg params: Pair<String, String>): JSONObject {
         val url = Uri.parse(TOKEN_URL).buildUpon()
-            .appendQueryParameter("client_id", CLIENT_ID)
-            .appendQueryParameter("client_secret", CLIENT_SECRET)
+            .appendQueryParameter("client_id", clientId)
+            .appendQueryParameter("client_secret", clientSecret)
             .apply { for ((k, v) in params) appendQueryParameter(k, v) }
             .build().toString()
         http.newCall(Request.Builder().url(url).get().build()).execute().use { response ->

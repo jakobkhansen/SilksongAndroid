@@ -11,8 +11,14 @@
     <!-- First-run extraction screen. -->
 
     <!-- Main launcher action buttons. -->
-    <string name="action_log_in">Log in</string>
-    <string name="action_log_in_as">Steam · Log out</string>
+    <string name="action_sign_in">Sign in</string>
+    <string name="action_signed_into">Signed into %1$s</string>
+    <string name="sign_in_pick_title">Sign in to</string>
+    <string name="sign_out_title">Sign out of %1$s?</string>
+    <string name="sign_out_message">Cloud saves stop syncing until you sign in again. The saves on this device are kept.</string>
+    <string name="sign_out_confirm">Sign out</string>
+    <string name="sign_in_expired_title">%1$s sign-in has expired</string>
+    <string name="sign_in_expired_message">%1$s no longer accepts the sign-in saved on this device, so cloud saves could not sync. You have been signed out; sign in again to keep syncing. The saves on this device are kept.</string>
     <string name="action_pull_saves">&#8595;  Download saves</string>
     <string name="action_pull_saves_busy">Download saves</string>
     <string name="action_push_saves">&#8593;  Upload saves</string>
@@ -41,9 +47,9 @@
     <string name="settings_skip_intro_subtitle">Go straight to the main menu.</string>
 
     <string name="settings_clear_build">Reset and re-port</string>
-    <string name="settings_clear_build_subtitle">Rebuild the game from scratch, or from new game files after a Silksong update. Saves and Steam sign-in are kept.</string>
+    <string name="settings_clear_build_subtitle">Rebuild the game from scratch, or from new game files after a Silksong update. Saves and your Steam or GOG sign-in are kept.</string>
     <string name="settings_clear_build_title">Reset and re-port?</string>
-    <string name="settings_clear_build_message">Deletes the ported game and resets all settings, then builds it again (20–30 minutes).\n\nYour saves and Steam sign-in are kept.</string>
+    <string name="settings_clear_build_message">Deletes the ported game and resets all settings, then builds it again (20–30 minutes).\n\nYour saves and your Steam or GOG sign-in are kept.</string>
     <string name="settings_clear_build_remove_files">Also delete the game files\n(tick this when updating Silksong)</string>
     <string name="settings_clear_build_confirm">Reset and re-port</string>
     <string name="settings_clear_build_working">Resetting…</string>

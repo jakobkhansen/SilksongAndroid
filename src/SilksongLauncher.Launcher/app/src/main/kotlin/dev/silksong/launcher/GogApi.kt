@@ -104,13 +104,16 @@ object GogApi {
                 .header("User-Agent", "GOG Galaxy")
                 .get()
                 .build()
-            GogAuth.http.newCall(request).execute().use { response ->
-                if (response.code == 401 && attempt == 0) return@use
+            val refused = GogAuth.http.newCall(request).execute().use { response ->
+                if (response.code == 401) return@use true
                 if (!response.isSuccessful) throw IOException("GOG answered HTTP ${response.code} for $url")
                 return@withContext JSONObject(response.body?.string().orEmpty())
             }
-            credentials = GogAuth.refresh(context)
+            if (refused && attempt == 0) credentials = GogAuth.refresh(context)
         }
+        // Refused even straight after a refresh: the sign-in is no good, and
+        // is not kept, so the screens ask for a new one rather than looping.
+        GogAuth.signOut(context)
         throw GogAuth.SignInNeeded("GOG did not accept the sign-in. Sign in to GOG again")
     }
 }

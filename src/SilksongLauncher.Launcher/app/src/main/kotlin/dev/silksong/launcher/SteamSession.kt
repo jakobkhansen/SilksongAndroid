@@ -166,6 +166,10 @@ class SteamSession : Closeable {
                 return
             } catch (t: LogOnRejected) {
                 lastResult = t.result
+                // Steam refusing the saved token itself is not worth retrying,
+                // and not a failure like any other: the token is dead, and the
+                // only thing that helps is signing in again.
+                if (t.result in TOKEN_REFUSED) throw SignInExpired(t.result)
                 if (t.result != EResult.TryAnotherCM || attempt == maxAttempts) {
                     throw RuntimeException("LogOn failed: ${t.result}")
                 }
@@ -183,6 +187,15 @@ class SteamSession : Closeable {
     }
 
     private class LogOnRejected(val result: EResult) : RuntimeException("LogOn rejected: $result")
+
+    /** Steam no longer accepts the saved sign-in: expired, revoked, or the password changed. */
+    class SignInExpired(val result: EResult) :
+        RuntimeException("Steam no longer accepts the sign-in ($result). Sign in to Steam again")
+
+    private companion object {
+        /** What Steam answers a refresh token it will not take any more. */
+        val TOKEN_REFUSED = setOf(EResult.InvalidPassword, EResult.AccessDenied, EResult.Expired, EResult.Revoked)
+    }
 
     private fun logOnOnce(
         credentials: TokenStore.Credentials,

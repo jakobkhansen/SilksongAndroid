@@ -1,7 +1,7 @@
 # Silksong Android
 
 **Hollow Knight: Silksong** Android port with dual-screen capabilites, optional
-Steam integration for game files and cloud saves, and support for the GOG version.
+Steam integration for game files and cloud saves, and the same for the GOG version.
 
 <p align="center">
   <img src="docs/icon.png" alt="Silksong Android app icon" width="180" />
@@ -18,7 +18,7 @@ Steam integration for game files and cloud saves, and support for the GOG versio
 
 - **Dual screen**: Full implementation of the in-game menu for dual screen devices. Show map, use items, change your crest and more
 - **Steam integration (optional)**: Sign in to Steam if you want the app to download game files and/or your Steam cloud saves for you
-- **GOG support**: Own the game on GOG? Sign in to GOG and the app downloads it for you, or pick the Linux installer (`.sh`) yourself (see [GOG](#gog))
+- **GOG support**: Own the game on GOG? Sign in to GOG and the app downloads it and syncs your GOG cloud saves, or pick the Linux installer (`.sh`) yourself (see [GOG](#gog))
 - **High performance**: Compiles to native arm64 via IL2CPP and uses Vulkan shaders
 - **Fully open source and legal**: Supply your own game files manually, or sign in to Steam or GOG and the app downloads them for you
 - **Compilation on device**: Download the APK and supply the game files, porting happens on device (20–30 min on Snapdragon 8 Gen 2)
@@ -148,16 +148,22 @@ Built and played on device. Links go to the page each was downloaded from.
 If a mod is not working for you, feel free to open an issue, but I cannot guarantee that
 all mods will be supported.
 
-## Steam Cloud Saves
+## Cloud Saves
 
-If you sign in to Steam, you also get your Steam Cloud saves. Pull before you play, push
-when you're done, or let the launcher do both automatically (see settings). Save conflicts
-are handled, but back your saves up if you want to be certain nothing is lost.
+Sign in to Steam or GOG on the launcher's **Sign in** button and you get that account's cloud
+saves: Steam Cloud, or GOG's cloud saves (the ones GOG Galaxy syncs on Windows and macOS).
+Pull before you play, push when you're done, or let the launcher do both automatically (see
+settings). Save conflicts are handled, but back your saves up if you want to be certain nothing
+is lost.
 
-Signing in, by QR code or password, goes through
-[JavaSteam](https://github.com/Longi94/JavaSteam), an open-source Steam client library.
-Your password is never stored: the only thing kept is the login token Steam issues in
-return, encrypted, and it never leaves the device.
+One account at a time: cloud saves sync with one place, so signing in to Steam signs you out of
+GOG and the other way round, including when you sign in to download the game. To switch, sign
+out and sign in to the other.
+
+Signing in to Steam, by QR code or password, goes through
+[JavaSteam](https://github.com/Longi94/JavaSteam), an open-source Steam client library. Signing
+in to GOG happens on GOG's own login page. Your password is never stored: the only thing kept
+is the login token Steam or GOG issues in return, encrypted, and it never leaves the device.
 
 ## AI assistance
 

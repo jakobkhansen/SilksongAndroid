@@ -30,13 +30,13 @@
 // back to "default" on first launch. Once the launcher learns the
 // signed-in SteamID we can write to <steamid>/ too.
 //
-// Per-file rename via Steam's directory-prefix convention: Silksong
-// cloud filenames carry a Windows-style remote-store prefix
-//   %WinAppDataLocalLow%Team Cherry/Hollow Knight Silksong/<accountId>/userN.dat
-// while local Android filenames are just `userN.dat`. We map by
-// basename in both directions and reuse the original cloud prefix
-// when uploading to an existing entry; for new files we fall back to
-// the standard Silksong layout with the signed-in user's account id.
+// Per-file rename: each cloud names a save its own way -- Steam by its
+// desktop path, %WinAppDataLocalLow%Team Cherry/Hollow Knight Silksong/
+// <accountId>/userN.dat, GOG as saves/userN.dat -- while local Android
+// filenames are just `userN.dat`. The store ([CloudStore]: Steam Cloud or
+// GOG's cloud storage, whichever account is signed in) maps between the
+// two; this side only ever sees basenames and the store's own paths, and
+// reuses an existing entry's path when uploading over it.
 //
 // Conflict model: per-direction last-write-wins by timestamp with a
 // single "X is newer for N file(s) — overwrite?" prompt before any
@@ -86,23 +86,10 @@ object CloudSync {
      */
     private const val SAVE_SUBDIR = SaveDir.SUBDIR
 
-    /**
-     * Root of Silksong's cloud paths. `%WinAppDataLocalLow%` is Steam's
-     * per-platform path token; on Windows the desktop client expands it
-     * to LocalLow/Team Cherry/…, on Linux to a platform-equivalent path.
-     *
-     * Saves live one folder deeper, in `<root><accountId>/`: the desktop
-     * game's save dir is persistentDataPath + "/" + UserId, and
-     * SteamOnlineSubsystem.UserId is GetSteamID().GetAccountID(). See
-     * [canonicalPrefix].
-     */
-    private const val CLOUD_ROOT =
-        "%WinAppDataLocalLow%Team Cherry/Hollow Knight Silksong/"
-
     /** Phases emitted by [pullItems] and [pushItems]. */
     sealed class Event {
         data class EnumeratingFiles(val message: String) : Event()
-        data class FilesListed(val files: List<SteamCloudClient.CloudFile>) : Event()
+        data class FilesListed(val files: List<CloudFile>) : Event()
         data class FileStarted(val filename: String, val index: Int, val total: Int) : Event()
         data class FileDone(val filename: String, val bytesWritten: Long) : Event()
         data class FileFailed(val filename: String, val error: String) : Event()
@@ -115,7 +102,7 @@ object CloudSync {
      * decide which subset to apply.
      */
     data class PullItem(
-        val cloudFile: SteamCloudClient.CloudFile,
+        val cloudFile: CloudFile,
         val localFile: File,
         val cloudTimestampUnix: Long,
         val localMtimeUnix: Long,
@@ -159,31 +146,21 @@ object CloudSync {
      */
     suspend fun analyzePull(
         context: Context,
-        credentials: TokenStore.Credentials,
+        account: CloudAccount,
     ): PullAnalysis = kotlinx.coroutines.withContext(Dispatchers.IO) {
         val saveDir = saveDirFor(context)
         saveDir.mkdirs()
 
-        SteamSession().use { session ->
-            session.logOn(credentials)
-            val cloud = SteamCloudClient(session)
-            LauncherLog.log("Pull analyze: enumerating cloud files…")
-            val allCloud = cloud.enumerateFiles(APP_ID)
-            val prefix = derivePrefix(allCloud, canonicalPrefix(session))
-            val cloudFiles = filterRootLevel(allCloud, prefix)
-            if (cloudFiles.size != allCloud.size) {
-                LauncherLog.log(
-                    "Pull analyze: ignoring ${allCloud.size - cloudFiles.size} non-root cloud entr(ies) " +
-                        "(Restore_Points etc. — desktop-only backups)"
-                )
-            }
+        account.open(context).use { store ->
+            LauncherLog.log("Pull analyze: enumerating ${store.label} files…")
+            val cloudFiles = store.list()
 
             val toDownload = mutableListOf<PullItem>()
             val conflicts = mutableListOf<PullItem>()
             val skipped = mutableListOf<String>()
 
             for (cf in cloudFiles) {
-                val basename = sanitizeFilename(cf.filename)
+                val basename = cf.basename
                 val local = File(saveDir, basename)
                 val localMtime = if (local.isFile) local.lastModified() / 1000L else -1L
                 val item = PullItem(
@@ -232,7 +209,7 @@ object CloudSync {
      */
     fun pullItems(
         context: Context,
-        credentials: TokenStore.Credentials,
+        account: CloudAccount,
         items: List<PullItem>,
     ): Flow<Event> = channelFlow {
         if (items.isEmpty()) {
@@ -242,10 +219,7 @@ object CloudSync {
         val saveDir = saveDirFor(context)
         saveDir.mkdirs()
 
-        SteamSession().use { session ->
-            session.logOn(credentials)
-            val cloud = SteamCloudClient(session)
-
+        account.open(context).use { store ->
             val gate = Semaphore(MAX_PARALLEL_TRANSFERS)
             val ok = AtomicInteger(0)
             val failed = AtomicInteger(0)
@@ -259,9 +233,9 @@ object CloudSync {
             items.map { item ->
                 launch(Dispatchers.IO) {
                     gate.withPermit {
-                        send(Event.FileStarted(item.cloudFile.filename, started.incrementAndGet(), items.size))
+                        send(Event.FileStarted(item.cloudFile.basename, started.incrementAndGet(), items.size))
                         try {
-                            val bytes = cloud.downloadFile(APP_ID, item.cloudFile.filename)
+                            val bytes = store.download(item.cloudFile)
                             item.localFile.parentFile?.mkdirs()
                             item.localFile.writeBytes(bytes)
                             // Match the cloud timestamp on disk so a subsequent
@@ -276,7 +250,7 @@ object CloudSync {
                             failed.incrementAndGet()
                             val msg = t.message ?: t.javaClass.simpleName
                             LauncherLog.log("  ↓ ${item.localFile.name}: FAILED — $msg")
-                            android.util.Log.e("SilksongLauncher.Cloud", "pull failed for ${item.cloudFile.filename}", t)
+                            android.util.Log.e("SilksongLauncher.Cloud", "pull failed for ${item.cloudFile.path}", t)
                             send(Event.FileFailed(item.localFile.name, msg))
                         }
                     }
@@ -335,7 +309,7 @@ object CloudSync {
          *      non-empty bucket (nothing to upload), so a delete-only
          *      push still prunes orphans instead of skipping them.
          */
-        val toDelete: List<SteamCloudClient.CloudFile>,
+        val toDelete: List<CloudFile>,
     ) {
         val hasConflicts: Boolean get() = conflicts.isNotEmpty()
         val all: List<PushItem> get() = toUpload + conflicts
@@ -351,30 +325,20 @@ object CloudSync {
      */
     suspend fun analyzePush(
         context: Context,
-        credentials: TokenStore.Credentials,
+        account: CloudAccount,
     ): PushAnalysis = kotlinx.coroutines.withContext(Dispatchers.IO) {
         val saveDir = saveDirFor(context)
         val locals = collectLocalSaveFiles(saveDir)
         LauncherLog.log("Push analyze: found ${locals.size} local save file(s) in ${saveDir.absolutePath}")
 
-        SteamSession().use { session ->
-            session.logOn(credentials)
-            val cloud = SteamCloudClient(session)
-            LauncherLog.log("Push analyze: enumerating cloud files…")
-            val allCloud = cloud.enumerateFiles(APP_ID)
-            val cloudPrefix = derivePrefix(allCloud, canonicalPrefix(session))
-            val cloudFiles = filterRootLevel(allCloud, cloudPrefix)
-            if (cloudFiles.size != allCloud.size) {
-                LauncherLog.log(
-                    "Push analyze: ignoring ${allCloud.size - cloudFiles.size} non-root cloud entr(ies) " +
-                        "(Restore_Points etc. — desktop-only backups)"
-                )
-            }
+        account.open(context).use { store ->
+            LauncherLog.log("Push analyze: enumerating ${store.label} files…")
+            val cloudFiles = store.list()
 
-            // Map cloud entries by basename. After the root-level
-            // filter above, basenames are unique 1:1 — desktop-only
-            // subfolder duplicates have been removed.
-            val cloudByBasename = cloudFiles.associateBy { sanitizeFilename(it.filename) }
+            // Map cloud entries by basename. The store lists only the
+            // root save folder, so basenames are unique 1:1 — desktop-only
+            // subfolder duplicates are not in it.
+            val cloudByBasename = cloudFiles.associateBy { it.basename }
 
             val toUpload = mutableListOf<PushItem>()
             val conflicts = mutableListOf<PushItem>()
@@ -395,7 +359,7 @@ object CloudSync {
             val toDelete = if (locals.isEmpty()) {
                 emptyList()
             } else {
-                cloudFiles.filter { sanitizeFilename(it.filename) !in localBasenames }
+                cloudFiles.filter { it.basename !in localBasenames }
             }
 
             for (local in locals) {
@@ -407,7 +371,7 @@ object CloudSync {
                     toUpload.add(
                         PushItem(
                             localFile = local,
-                            cloudPath = cloudPrefix + basename,
+                            cloudPath = store.pathFor(basename),
                             localMtimeUnix = mtimeSec,
                             cloudTimestampUnix = -1,
                         )
@@ -416,7 +380,7 @@ object CloudSync {
                 }
                 val item = PushItem(
                     localFile = local,
-                    cloudPath = cloud.filename,
+                    cloudPath = cloud.path,
                     localMtimeUnix = mtimeSec,
                     cloudTimestampUnix = cloud.timestampUnix,
                 )
@@ -440,22 +404,20 @@ object CloudSync {
      * from [PushAnalysis], optionally including conflicts the user
      * confirmed). Opens its own session — analyze + push are
      * independent operations; the small extra login cost is worth not
-     * having to thread a SteamSession across UI boundaries.
+     * having to thread a signed-in store across UI boundaries.
      */
     fun pushItems(
-        credentials: TokenStore.Credentials,
+        context: Context,
+        account: CloudAccount,
         items: List<PushItem>,
-        toDelete: List<SteamCloudClient.CloudFile> = emptyList(),
+        toDelete: List<CloudFile> = emptyList(),
     ): Flow<Event> = channelFlow {
         if (items.isEmpty() && toDelete.isEmpty()) {
             send(Event.Complete(0, 0, 0))
             return@channelFlow
         }
 
-        SteamSession().use { session ->
-            session.logOn(credentials)
-            val cloud = SteamCloudClient(session)
-
+        account.open(context).use { store ->
             val gate = Semaphore(MAX_PARALLEL_TRANSFERS)
             val ok = AtomicInteger(0)
             val failed = AtomicInteger(0)
@@ -474,12 +436,7 @@ object CloudSync {
                         send(Event.FileStarted(item.localFile.name, started.incrementAndGet(), items.size))
                         try {
                             val content = item.localFile.readBytes()
-                            cloud.uploadFile(
-                                appId = APP_ID,
-                                cloudPath = item.cloudPath,
-                                rawContent = content,
-                                timestampUnix = item.localMtimeUnix,
-                            )
+                            store.upload(item.cloudPath, content, item.localMtimeUnix)
                             totalBytes.addAndGet(content.size.toLong())
                             ok.incrementAndGet()
                             succeeded.add(item)
@@ -509,12 +466,12 @@ object CloudSync {
                 launch(Dispatchers.IO) {
                     gate.withPermit {
                         try {
-                            cloud.deleteFile(APP_ID, orphan.filename)
-                            LauncherLog.log("  ✗ deleted cloud orphan: ${sanitizeFilename(orphan.filename)}")
+                            store.delete(orphan)
+                            LauncherLog.log("  ✗ deleted cloud orphan: ${orphan.basename}")
                         } catch (t: Throwable) {
                             val msg = t.message ?: t.javaClass.simpleName
-                            LauncherLog.log("  ✗ delete failed for ${orphan.filename}: $msg")
-                            android.util.Log.e("SilksongLauncher.Cloud", "delete failed for ${orphan.filename}", t)
+                            LauncherLog.log("  ✗ delete failed for ${orphan.basename}: $msg")
+                            android.util.Log.e("SilksongLauncher.Cloud", "delete failed for ${orphan.path}", t)
                         }
                     }
                 }
@@ -539,13 +496,13 @@ object CloudSync {
             // the user on every push.
             if (succeeded.isNotEmpty()) {
                 try {
-                    val after = cloud.enumerateFiles(APP_ID).associateBy { it.filename }
+                    val after = store.list().associateBy { it.path }
                     for (item in succeeded) {
                         val cur = after[item.cloudPath]
                         if (cur == null) {
                             ok.decrementAndGet()
                             failed.incrementAndGet()
-                            LauncherLog.log("  ↑ ${item.localFile.name}: FAILED — not on Steam Cloud after upload (${item.cloudPath})")
+                            LauncherLog.log("  ↑ ${item.localFile.name}: FAILED — not on ${store.label} after upload (${item.cloudPath})")
                             continue
                         }
                         item.localFile.setLastModified(cur.timestampUnix * 1000L)
@@ -586,87 +543,5 @@ object CloudSync {
         return children
             .filter { it.isFile && !it.name.startsWith(".") }
             .sortedBy { it.name }
-    }
-
-    /**
-     * Derives the cloud-path directory prefix (everything up to and
-     * including the last '/') of the user's root save folder.
-     *
-     * [canonical] (`<root><accountId>/`, the folder the desktop game
-     * itself writes) wins whenever the cloud is empty or already holds
-     * something under it. An empty cloud used to fall back to the bare
-     * root with no account folder, and Steam silently dropped every
-     * upload there — a first push from Android never reached the cloud.
-     *
-     * Otherwise we sniff the cloud entry with the FEWEST path segments:
-     * Silksong on desktop scatters historical backups across
-     * `Restore_Points1/`, `Restore_Points2/` etc., and we want the
-     * prefix those folders live UNDER, not one of the subfolders.
-     */
-    private fun derivePrefix(
-        cloudFiles: List<SteamCloudClient.CloudFile>,
-        canonical: String,
-    ): String {
-        if (cloudFiles.isEmpty() || cloudFiles.any { it.filename.startsWith(canonical) })
-            return canonical
-        val shortest = cloudFiles.minBy { f -> f.filename.count { it == '/' } }
-        val lastSlash = shortest.filename.lastIndexOf('/')
-        return if (lastSlash >= 0) shortest.filename.substring(0, lastSlash + 1) else canonical
-    }
-
-    /** `<root><accountId>/` for the signed-in user of [session]. */
-    private fun canonicalPrefix(session: SteamSession): String {
-        val accountId = session.steamClient.steamID?.accountID ?: 0L
-        if (accountId == 0L)
-            throw RuntimeException("Steam did not report an account id for this sign-in")
-        return "$CLOUD_ROOT$accountId/"
-    }
-
-    /**
-     * Keeps only the cloud entries whose path is exactly
-     * `<prefix><basename>` — i.e., directly under the root save
-     * folder, no intermediate subdirectories. Drops things like
-     *
-     *   `%WinAppDataLocalLow%/…/85122579/Restore_Points1/user2.dat.bak4`
-     *
-     * which are Silksong desktop's "Steam Cloud Conflict UI" historical
-     * snapshots; the Android game neither reads nor writes them, and
-     * keeping them in our analysis caused basename collisions with
-     * the root entries that broke push/pull symmetry (the same local
-     * file would sometimes upload to the subfolder path and leave the
-     * actual root entry stale).
-     */
-    private fun filterRootLevel(
-        cloudFiles: List<SteamCloudClient.CloudFile>,
-        prefix: String,
-    ): List<SteamCloudClient.CloudFile> =
-        cloudFiles.filter { cf ->
-            val rest = cf.filename.removePrefix(prefix)
-            // No remaining slash → file sits directly under the prefix.
-            // (If the file doesn't even share the prefix it'll also pass
-            // this check — but then it's an unrelated entry from some
-            // other Silksong client layout, and matching it by basename
-            // is the best we can do anyway. Empirically Silksong only
-            // emits one prefix scheme.)
-            !rest.contains('/')
-        }
-
-    // Steam cloud filenames for Silksong come back with Windows-style
-    // "remote save root" path prefixes — e.g.
-    //   %WinAppDataLocalLow%Team Cherry/Hollow Knight Silksong/85122579/user1.dat
-    // The leading %TOKEN% segment is a Steam-defined path variable that
-    // expands per-platform on the desktop client; the directory tail is
-    // the Windows save layout (per-Steam-ID subfolder). None of that
-    // applies on Android — Silksong reads bare userN.dat (and its
-    // .bak / _<version> sidecars) from <persistentDataPath>/default/.
-    //
-    // Strip everything up to and including the last '/' so we end up
-    // with just the basename. Also strip any "user://" prefix (Godot/
-    // Unity convention Steam sometimes prepends) and normalise
-    // backslashes that show up on legacy Windows-format entries.
-    private fun sanitizeFilename(raw: String): String {
-        val normalised = raw.removePrefix("user://").replace('\\', '/')
-        val lastSlash = normalised.lastIndexOf('/')
-        return if (lastSlash >= 0) normalised.substring(lastSlash + 1) else normalised
     }
 }

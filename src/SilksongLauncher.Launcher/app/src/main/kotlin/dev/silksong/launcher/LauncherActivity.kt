@@ -4,7 +4,7 @@
 //
 // One panel: a button stack (Log in, Pull saves, Push saves, Settings, Launch
 // game) beside a live mirror of LauncherLog, so the user can see what is
-// happening end to end. Login state is persisted via TokenStore.
+// happening end to end. Sign-in state is persisted via TokenStore and GogAuth; see CloudAccount.
 
 package dev.silksong.launcher
 
@@ -36,6 +36,7 @@ class LauncherActivity : Activity() {
         private const val UNITY_ACTIVITY_CLASS = "dev.silksong.shell.GameActivity"
 
         private const val REQ_LOGIN = 1
+        private const val REQ_GOG_LOGIN = 2
     }
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -63,9 +64,10 @@ class LauncherActivity : Activity() {
     private lateinit var logScroll: ScrollView
     private lateinit var txtLog: TextView
 
-    private lateinit var tokenStore: TokenStore
     private lateinit var settings: SettingsStore
-    private var creds: TokenStore.Credentials? = null
+
+    /** Steam or GOG, whichever cloud saves sync with -- one at a time. See [CloudAccount]. */
+    private var account: CloudAccount? = null
 
     // True between launchGame() and the next onResume. Drives the
     // auto-push trigger: only push when we just returned from the game
@@ -109,11 +111,10 @@ class LauncherActivity : Activity() {
         txtLog.text = LauncherLog.snapshot().joinToString("\n")
         LauncherLog.addListener(logListener)
 
-        tokenStore = TokenStore(this)
         settings = SettingsStore(this)
-        creds = tokenStore.read()
+        account = CloudAccount.current(this)
         refreshLoginUi()
-        LauncherLog.log("Launcher ready. Logged in: ${creds != null}")
+        LauncherLog.log("Launcher ready. Signed in: ${account?.label ?: "no"}")
 
         // Attach click listeners up front — independent of which panel
         // is visible. setOnClickListener registers on the View object
@@ -153,6 +154,10 @@ class LauncherActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // A sign-in can change on another screen -- setup's GOG download
+        // signs in to GOG, and with it out of Steam.
+        account = CloudAccount.current(this)
+        refreshLoginUi()
         // Auto-push fires after the user returns from playing the
         // game. We use a flag (set in launchGame) instead of just
         // "always on resume" so dismissing dialogs / opening
@@ -165,59 +170,109 @@ class LauncherActivity : Activity() {
 
     // ── Login ──────────────────────────────────────────────────────────
 
+    /**
+     * One button for the account: "Sign in" asks which, and "Signed into
+     * Steam" / "Signed into GOG" offers to sign out. There is no switching
+     * straight from one to the other -- signing out and picking the other is
+     * the way, and says plainly that the first is gone.
+     */
     private fun onLoginClicked() {
-        if (creds != null) {
-            // Logged in already — this button doubles as "log out".
-            LauncherLog.log("Logged out")
-            tokenStore.clear()
-            creds = null
-            refreshLoginUi()
+        val current = account
+        if (current != null) {
+            confirmSignOut(current)
             return
         }
-        @Suppress("DEPRECATION")
-        startActivityForResult(Intent(this, LoginActivity::class.java), REQ_LOGIN)
+        android.app.AlertDialog.Builder(this)
+            .setTitle(R.string.sign_in_pick_title)
+            .setItems(arrayOf("Steam", "GOG")) { _, which ->
+                val activity = if (which == 0) LoginActivity::class.java else GogLoginActivity::class.java
+                @Suppress("DEPRECATION")
+                startActivityForResult(Intent(this, activity), if (which == 0) REQ_LOGIN else REQ_GOG_LOGIN)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun confirmSignOut(current: CloudAccount) {
+        android.app.AlertDialog.Builder(this)
+            .setTitle(getString(R.string.sign_out_title, current.label))
+            .setMessage(R.string.sign_out_message)
+            .setPositiveButton(R.string.sign_out_confirm) { _, _ ->
+                CloudAccount.signOut(this, current)
+                account = null
+                refreshLoginUi()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     @Deprecated("Use the Activity Result APIs — fine for Phase 1 scaffolding")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_GOG_LOGIN) {
+            onGogLogin(resultCode, data)
+            return
+        }
         if (requestCode != REQ_LOGIN) return
         if (resultCode != RESULT_OK || data == null) {
             LauncherLog.log("Login cancelled")
             return
         }
-        val account = data.getStringExtra(LoginActivity.EXTRA_ACCOUNT)
+        val accountName = data.getStringExtra(LoginActivity.EXTRA_ACCOUNT)
         val token = data.getStringExtra(LoginActivity.EXTRA_TOKEN)
-        if (account.isNullOrEmpty() || token.isNullOrEmpty()) {
+        if (accountName.isNullOrEmpty() || token.isNullOrEmpty()) {
             LauncherLog.log("Login returned without account/token")
             return
         }
-        val newCreds = TokenStore.Credentials(account, token)
-        tokenStore.write(newCreds)
-        creds = newCreds
-        LauncherLog.log("Steam credentials saved")
+        val newCreds = TokenStore.Credentials(accountName, token)
+        CloudAccount.signedInToSteam(this, newCreds)
+        account = CloudAccount.Steam(newCreds)
         refreshLoginUi()
     }
 
+    private fun onGogLogin(resultCode: Int, data: Intent?) {
+        val code = data?.getStringExtra(GogLoginActivity.EXTRA_CODE)
+        if (resultCode != RESULT_OK || code.isNullOrEmpty()) {
+            LauncherLog.log("GOG sign-in cancelled")
+            return
+        }
+        btnLogin.isEnabled = false
+        uiScope.launch {
+            try {
+                GogAuth.authenticateWithCode(this@LauncherActivity, code)
+                CloudAccount.signedInToGog(this@LauncherActivity)
+                account = CloudAccount.Gog
+            } catch (t: Throwable) {
+                LauncherLog.log("GOG sign-in failed: ${t.message ?: t.javaClass.simpleName}")
+            } finally {
+                btnLogin.isEnabled = true
+                refreshLoginUi()
+            }
+        }
+    }
+
     private fun refreshLoginUi() {
-        val c = creds
-        if (c == null) {
+        val a = account
+        if (a == null) {
             txtLoginStatus.text = ""
-            btnLogin.text = getString(R.string.action_log_in)
+            btnLogin.text = getString(R.string.action_sign_in)
             btnPull.isEnabled = false
             btnPush.isEnabled = false
         } else {
-            txtLoginStatus.text = "Signed in as ${c.accountName}"
-            btnLogin.text = getString(R.string.action_log_in_as)
-            btnPull.isEnabled = true
-            btnPush.isEnabled = true
+            // The button names the service only. The Steam account name the
+            // line above has always shown stays there; GOG's sign-in carries
+            // no name to show.
+            txtLoginStatus.text = (a as? CloudAccount.Steam)?.let { "Signed in as ${it.credentials.accountName}" }.orEmpty()
+            btnLogin.text = getString(R.string.action_signed_into, a.label)
+            btnPull.isEnabled = cloudJob?.isActive != true
+            btnPush.isEnabled = cloudJob?.isActive != true
         }
     }
 
     // ── Cloud save: pull (Phase 1c) ────────────────────────────────────
 
     private fun onPullClicked() {
-        val c = creds
+        val c = account
         if (c == null) {
             LauncherLog.log("Pull: not logged in")
             return
@@ -236,7 +291,7 @@ class LauncherActivity : Activity() {
      * when the user cancelled an unresolved conflict — the pre-launch
      * path uses that to abort the game launch.
      */
-    private suspend fun pullFlow(c: TokenStore.Credentials, source: String): Boolean {
+    private suspend fun pullFlow(c: CloudAccount, source: String): Boolean {
         try {
             LauncherLog.log("Analyzing cloud vs local saves ($source pull)…")
             val analysis = CloudSync.analyzePull(this@LauncherActivity, c)
@@ -272,6 +327,7 @@ class LauncherActivity : Activity() {
         } catch (t: Throwable) {
             LauncherLog.log("Pull failed: ${t.message ?: t.javaClass.simpleName}")
             android.util.Log.e("SilksongLauncher.Cloud", "pull flow failed ($source)", t)
+            signInLost(c, t)
             return true
         }
     }
@@ -279,7 +335,7 @@ class LauncherActivity : Activity() {
     // ── Cloud save: push (Phase 1d) ────────────────────────────────────
 
     private fun onPushClicked() {
-        val c = creds
+        val c = account
         if (c == null) {
             LauncherLog.log("Push: not logged in")
             return
@@ -294,13 +350,13 @@ class LauncherActivity : Activity() {
      * file is older than the cloud copy.
      */
     private fun maybeAutoPush() {
-        val c = creds ?: return
+        val c = account ?: return
         if (!settings.autoPush) return
         LauncherLog.log("Auto-push: starting (returned from game, settings enabled)")
         runCloudJob(spinPush, btnPush, R.string.action_push_saves_busy) { pushFlow(c) }
     }
 
-    private suspend fun pushFlow(c: TokenStore.Credentials) {
+    private suspend fun pushFlow(c: CloudAccount) {
         try {
             LauncherLog.log("Analyzing local vs cloud saves…")
             val analysis = CloudSync.analyzePush(this@LauncherActivity, c)
@@ -336,14 +392,40 @@ class LauncherActivity : Activity() {
                         LauncherLog.log("Conflict: keep local — overwriting cloud with local")
                     }
                 }
-                CloudSync.pushItems(c, analysis.all, toDelete = analysis.toDelete).collect { }
+                CloudSync.pushItems(this@LauncherActivity, c, analysis.all, toDelete = analysis.toDelete).collect { }
             } else {
-                CloudSync.pushItems(c, analysis.toUpload, toDelete = analysis.toDelete).collect { }
+                CloudSync.pushItems(this@LauncherActivity, c, analysis.toUpload, toDelete = analysis.toDelete).collect { }
             }
         } catch (t: Throwable) {
             LauncherLog.log("Push failed: ${t.message ?: t.javaClass.simpleName}")
             android.util.Log.e("SilksongLauncher.Cloud", "push flow failed", t)
+            signInLost(c, t)
         }
+    }
+
+    /**
+     * When a cloud operation failed because the sign-in itself is gone --
+     * Steam or GOG no longer takes the saved token -- says so, and signs out.
+     *
+     * Kept otherwise, a dead sign-in leaves the button reading "Signed into
+     * Steam" while every sync fails the same way, with the reason only in the
+     * log. Playing is never held up by it: a pre-launch pull that ends here
+     * still starts the game, on the saves already on the device.
+     */
+    private fun signInLost(failed: CloudAccount, t: Throwable) {
+        if (!CloudAccount.isSignInLost(t)) return
+        // Only if it is still the account that failed: a sign-in made in the
+        // meantime is not the one that expired.
+        if (account != failed) return
+        CloudAccount.signOut(this, failed)
+        account = null
+        refreshLoginUi()
+        if (isFinishing || isDestroyed) return
+        android.app.AlertDialog.Builder(this)
+            .setTitle(getString(R.string.sign_in_expired_title, failed.label))
+            .setMessage(getString(R.string.sign_in_expired_message, failed.label))
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
     }
 
     private enum class ConflictChoice { KEEP_LOCAL, KEEP_REMOTE, CANCEL }
@@ -396,7 +478,7 @@ class LauncherActivity : Activity() {
      * where local was newer. Re-analyses from scratch because the
      * originating flow may have been a push, which has no pull picture.
      */
-    private suspend fun pullCloudOverLocal(c: TokenStore.Credentials) {
+    private suspend fun pullCloudOverLocal(c: CloudAccount) {
         val analysis = CloudSync.analyzePull(this@LauncherActivity, c)
         val items = analysis.toDownload + analysis.conflicts
         if (items.isEmpty()) {
@@ -412,13 +494,13 @@ class LauncherActivity : Activity() {
      * where cloud was newer. Re-analyses from scratch because the
      * originating flow may have been a pull, which has no push picture.
      */
-    private suspend fun pushLocalOverCloud(c: TokenStore.Credentials) {
+    private suspend fun pushLocalOverCloud(c: CloudAccount) {
         val analysis = CloudSync.analyzePush(this@LauncherActivity, c)
         if (analysis.all.isEmpty() && analysis.toDelete.isEmpty()) {
             LauncherLog.log("Keep local: nothing local to push")
             return
         }
-        CloudSync.pushItems(c, analysis.all, toDelete = analysis.toDelete).collect { }
+        CloudSync.pushItems(this@LauncherActivity, c, analysis.all, toDelete = analysis.toDelete).collect { }
     }
 
     // ── Settings ───────────────────────────────────────────────────────
@@ -474,7 +556,7 @@ class LauncherActivity : Activity() {
                 btnPull.text = getString(R.string.action_pull_saves)
                 btnPush.text = getString(R.string.action_push_saves)
                 btnLaunch.isEnabled = true
-                if (creds != null) {
+                if (account != null) {
                     btnPull.isEnabled = true
                     btnPush.isEnabled = true
                 }
@@ -557,7 +639,7 @@ class LauncherActivity : Activity() {
      * away.
      */
     private fun continueLaunch() {
-        val c = creds
+        val c = account
         if (c == null || !settings.autoPull) {
             launchGame()
             return

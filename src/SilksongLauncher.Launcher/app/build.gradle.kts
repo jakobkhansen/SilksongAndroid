@@ -67,6 +67,9 @@ android {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    // The real org.json for the JVM tests: android.jar's copy is stubs that
+    // throw, and GOG's cloud listing is parsed with it (GogCloudStoreTest).
+    testImplementation("org.json:json:20240303")
 
     // Apache Commons Compress: TarArchiveInputStream we wrap around
     // the decompressed LZ4 stream during bundle extraction.
