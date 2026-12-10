@@ -22,6 +22,15 @@ class SettingsStore(context: Context) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    /**
+     * Start the game as soon as the app is opened, as if Launch had been
+     * tapped -- so auto-pull, the mods check and the build checks all still
+     * run first. Launcher-only, so not exported to the game. Default OFF.
+     */
+    var autoLaunch: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_LAUNCH, false)
+        set(value) { prefs.edit().putBoolean(KEY_AUTO_LAUNCH, value).apply() }
+
     var autoPull: Boolean
         get() = prefs.getBoolean(KEY_AUTO_PULL, false)
         set(value) { prefs.edit().putBoolean(KEY_AUTO_PULL, value).apply() }
@@ -178,6 +187,7 @@ class SettingsStore(context: Context) {
 
     private companion object {
         const val PREFS_NAME = "launcher_settings"
+        const val KEY_AUTO_LAUNCH = "auto_launch"
         const val KEY_AUTO_PULL = "auto_pull"
         const val KEY_AUTO_PUSH = "auto_push"
         const val KEY_PERF_OVERLAY = "perf_overlay"

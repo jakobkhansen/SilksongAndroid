@@ -124,6 +124,9 @@ class SetupActivity : Activity() {
     private lateinit var resetBuild: Button
     private lateinit var changeFolder: Button
     private var busy = false
+    // Opened from the app icon, and not yet forwarded on. Cleared at the first
+    // onResume, so only that forward can carry the launcher's auto-launch.
+    private var openedFromIcon = false
     // Set by an action to explain what just happened; cleared when the next
     // one starts. Null means the state summary is shown instead.
     private var message: String? = null
@@ -172,6 +175,7 @@ class SetupActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        openedFromIcon = savedInstanceState == null && intent?.action == Intent.ACTION_MAIN
         setContentView(buildUi())
         // Forks a process, so it cannot be answered from refresh(). Warmed
         // once here; every later ask reads the cached result.
@@ -204,6 +208,8 @@ class SetupActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        val autoLaunch = openedFromIcon
+        openedFromIcon = false
         if (busy) return
         // Anything already downloaded is moved into place without being asked
         // for: the user has no way of knowing that a file in one directory has
@@ -217,7 +223,7 @@ class SetupActivity : Activity() {
         // not somewhere to send anybody: forwarding would put the launcher
         // back up with the new mod still not in the game, and the Rebuild
         // button that led here would have visibly done nothing.
-        if (isBuilt() && !modsPending()) startLauncher()
+        if (isBuilt() && !modsPending()) startLauncher(autoLaunch)
     }
 
     // ── what state are we in ───────────────────────────────────────────────
@@ -1578,10 +1584,17 @@ class SetupActivity : Activity() {
         }
     }
 
-    private fun startLauncher() {
+    /**
+     * [autoLaunch]: this is the app being opened, so the launcher may start
+     * the game straight away if the user has asked for that in Settings.
+     */
+    private fun startLauncher(autoLaunch: Boolean = false) {
         LauncherLog.log("Setup complete, opening $LAUNCHER_ACTIVITY_CLASS")
         try {
-            startActivity(Intent().setClassName(packageName, LAUNCHER_ACTIVITY_CLASS))
+            startActivity(
+                Intent().setClassName(packageName, LAUNCHER_ACTIVITY_CLASS)
+                    .putExtra(LauncherActivity.EXTRA_AUTO_LAUNCH, autoLaunch),
+            )
             // Setup is done and there is nothing to come back to: leaving it
             // on the stack would put it behind the back button forever.
             finish()

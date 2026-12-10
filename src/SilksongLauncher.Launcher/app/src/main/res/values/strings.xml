@@ -30,6 +30,8 @@
 
     <!-- Settings screen. -->
     <string name="settings_title">Launcher settings</string>
+    <string name="settings_auto_launch">Launch game when the app opens</string>
+    <string name="settings_auto_launch_subtitle">Skip this menu and start the game straight away. Cloud saves are still downloaded first if that is on.</string>
     <string name="settings_auto_pull">Download cloud saves before launching</string>
     <string name="settings_auto_pull_subtitle">Download newer cloud saves right before the game starts.</string>
     <string name="settings_auto_push">Upload cloud saves after playing</string>

@@ -1,6 +1,9 @@
 // SettingsActivity — a tiny standalone Activity for the launcher's
 // user-tweakable behaviour flags. Currently:
 //
+//   Launch game when the app opens — opening the app from its icon
+//     runs the Launch button's flow straight away (auto-pull included).
+//
 //   Auto-pull before game launch — when enabled AND a Steam token is
 //     on file, tapping Launch runs a pull FIRST and only then starts
 //     the game, so the player always boots on their freshest cloud
@@ -38,6 +41,7 @@ import android.widget.Switch
 class SettingsActivity : Activity() {
 
     private lateinit var settings: SettingsStore
+    private lateinit var swAutoLaunch: Switch
     private lateinit var swAutoPull: Switch
     private lateinit var swAutoPush: Switch
     private lateinit var spPerfOverlay: Spinner
@@ -53,6 +57,7 @@ class SettingsActivity : Activity() {
         setContentView(R.layout.activity_settings)
         settings = SettingsStore(this)
 
+        swAutoLaunch = findViewById(R.id.sw_auto_launch)
         swAutoPull = findViewById(R.id.sw_auto_pull)
         swAutoPush = findViewById(R.id.sw_auto_push)
         spPerfOverlay = findViewById(R.id.sp_perf_overlay)
@@ -64,6 +69,7 @@ class SettingsActivity : Activity() {
 
         val btnBack: Button = findViewById(R.id.btn_settings_back)
 
+        swAutoLaunch.isChecked = settings.autoLaunch
         swAutoPull.isChecked = settings.autoPull
         swAutoPush.isChecked = settings.autoPush
         spPerfOverlay.adapter = ArrayAdapter.createFromResource(
@@ -83,6 +89,10 @@ class SettingsActivity : Activity() {
         // initial isChecked = ... assignment too, so set listeners
         // AFTER seeding the initial state to avoid logging spurious
         // writes.
+        swAutoLaunch.setOnCheckedChangeListener { _, checked ->
+            settings.autoLaunch = checked
+            LauncherLog.log("Settings: launch game when the app opens → $checked")
+        }
         swAutoPull.setOnCheckedChangeListener { _, checked ->
             settings.autoPull = checked
             LauncherLog.log("Settings: auto-pull → $checked")

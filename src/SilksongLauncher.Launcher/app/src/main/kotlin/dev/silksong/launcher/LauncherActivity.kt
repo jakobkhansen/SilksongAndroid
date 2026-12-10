@@ -29,7 +29,10 @@ import java.io.File
 
 class LauncherActivity : Activity() {
 
-    private companion object {
+    companion object {
+        /** Set by setup only when the app was just opened from its icon. */
+        const val EXTRA_AUTO_LAUNCH = "dev.silksong.launcher.extra.AUTO_LAUNCH"
+
         // The game is the depot-built player in this same package. It is not
         // Unity's own activity: dev.silksong.shell.GameActivity owns the
         // window and points the engine's library lookup at app storage.
@@ -138,6 +141,16 @@ class LauncherActivity : Activity() {
         btnLaunch.setOnClickListener { onLaunchClicked() }
 
         showLaunchPanel()
+
+        // Only a genuine app open: setup forwarding the icon tap (or the icon
+        // landing here directly). Not a recreation behind the game, and not a
+        // hand-off after a build or a "Play" tap on the setup screen.
+        val opened = intent?.getBooleanExtra(EXTRA_AUTO_LAUNCH, false) == true ||
+            intent?.action == Intent.ACTION_MAIN
+        if (savedInstanceState == null && opened && settings.autoLaunch) {
+            LauncherLog.log("Auto-launch: starting the game")
+            btnLaunch.post { onLaunchClicked() }
+        }
     }
 
     override fun onDestroy() {
