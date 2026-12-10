@@ -18,9 +18,9 @@ Steam integration for game files and cloud saves, and support for the GOG versio
 
 - **Dual screen**: Full implementation of the in-game menu for dual screen devices. Show map, use items, change your crest and more
 - **Steam integration (optional)**: Sign in to Steam if you want the app to download game files and/or your Steam cloud saves for you
-- **GOG support**: Own the game on GOG? Pick its Linux installer (`.sh`) and the app unpacks the game from it (see [Using the GOG installer](#using-the-gog-installer))
+- **GOG support**: Own the game on GOG? Sign in to GOG and the app downloads it for you, or pick the Linux installer (`.sh`) yourself (see [GOG](#gog))
 - **High performance**: Compiles to native arm64 via IL2CPP and uses Vulkan shaders
-- **Fully open source and legal**: Supply your own game files manually, through Steam sign-in (the app downloads them for you), or with the Linux installer from GOG
+- **Fully open source and legal**: Supply your own game files manually, or sign in to Steam or GOG and the app downloads them for you
 - **Compilation on device**: Download the APK and supply the game files, porting happens on device (20–30 min on Snapdragon 8 Gen 2)
 - **Mod support (beta)**: BepInEx 5 plugin support (see [Mod support](#modsupport))
 - **QoL settings**: Skip intro, set resolution, auto upload/download cloud saves etc.
@@ -33,8 +33,7 @@ Steam integration for game files and cloud saves, and support for the GOG versio
    [Releases](https://github.com/jakobkhansen/SilksongAndroid/releases/latest)
    and install it.
 2. Supply your own game files. Either copy them across from your PC yourself,
-   let the app fetch them for you by signing in to Steam, or pick the Linux
-   installer you downloaded from GOG.
+   or let the app fetch them for you by signing in to Steam or GOG.
 3. Press the button. The app fetches everything it needs and builds the game.
    The build takes 20–30 minutes on a Snapdragon 8 Gen 2.
 4. Play!
@@ -54,7 +53,7 @@ DepotDownloader -app 1030300 -depot 1030303 -username <your account> -password <
 ```
 
 Copy the whole `silksong` folder onto the device, as long as it is on
-the device's own storage. Then press **Choose files** in the app, choose the folder option and
+the device's own storage. Then press **More options** in the app, choose the folder option and
 pick it.
 
 ```
@@ -80,22 +79,26 @@ If you set the game up with an earlier version of the app that didn't copy (2.2.
 earlier), it will copy the files on the next rebuild. After that you can delete that
 folder too.
 
-### Using the GOG installer
+### GOG
 
-If you own Silksong on GOG, download its **Linux** installer
-(`hollow_knight_silksong_<version>.sh`, about 2.5 GB) from your GOG library onto the device.
-Then press **Choose files** in the app, choose **The Linux installer from GOG** and pick the
-`.sh` file. Don't run or unpack the installer yourself; the app does that.
+If you own Silksong on GOG, press **More options → Sign in to GOG and download** in the app.
+Sign in on GOG's own page; the app checks that your account owns the game, downloads its
+**Linux** installer (about 2.5 GB) and unpacks it. That needs about 11 GB of free space while
+it runs, and the installer is deleted once it has been unpacked.
+
+You can also download the Linux installer (`hollow_knight_silksong_<version>.sh`) from your GOG
+library yourself, put it on the device, press **More options**, choose **The Linux installer
+from GOG** and pick the `.sh` file. Don't run or unpack the installer yourself; the app does that.
 
 ## Updating the game
 
 When Silksong gets an update, port the new version:
 
 1. Open **Settings → Reset and re-port** and tick **Also delete the game files**.
-2. Download the game from Steam again, or choose a folder or GOG installer with the new Linux
-   files (see above), and press **Start porting**.
+2. Download the game from Steam or GOG again, or choose a folder or GOG installer with the new
+   Linux files (see above), and press **Start porting**.
 
-Your saves and your Steam sign-in are kept. The app's settings and the game's own settings
+Your saves and your Steam and GOG sign-ins are kept. The app's settings and the game's own settings
 are reset.
 
 ## Mod support (beta)

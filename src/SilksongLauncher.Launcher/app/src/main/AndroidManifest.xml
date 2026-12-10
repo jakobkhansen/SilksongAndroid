@@ -93,6 +93,12 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
 
         <activity
+            android:name="dev.silksong.launcher.GogLoginActivity"
+            android:exported="false"
+            android:process=":launcher"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
+
+        <activity
             android:name="dev.silksong.launcher.SettingsActivity"
             android:exported="false"
             android:label="@string/settings_title"

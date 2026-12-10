@@ -28,10 +28,14 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-class TokenStore(context: Context) {
+class TokenStore(
+    context: Context,
+    prefsName: String = PREFS_NAME,
+    private val keyAlias: String = KEY_ALIAS,
+) {
 
     private val prefs = context.applicationContext
-        .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .getSharedPreferences(prefsName, Context.MODE_PRIVATE)
 
     /**
      * Reads previously persisted Steam credentials. Returns null if
@@ -57,7 +61,7 @@ class TokenStore(context: Context) {
         // leaks, the key it was encrypted under is gone).
         runCatching {
             val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-            ks.deleteEntry(KEY_ALIAS)
+            ks.deleteEntry(keyAlias)
         }
     }
 
@@ -65,7 +69,8 @@ class TokenStore(context: Context) {
 
     // ── internals ──────────────────────────────────────────────────────
 
-    private fun readString(name: String): String? {
+    /** One encrypted string, for a store that is not Steam's -- see GogAuth. */
+    internal fun readString(name: String): String? {
         val encoded = prefs.getString(name, null) ?: return null
         return try {
             val blob = Base64.decode(encoded, Base64.NO_WRAP)
@@ -81,7 +86,7 @@ class TokenStore(context: Context) {
         }
     }
 
-    private fun writeString(name: String, value: String) {
+    internal fun writeString(name: String, value: String) {
         val cipher = Cipher.getInstance(TRANSFORM).apply {
             init(Cipher.ENCRYPT_MODE, getOrCreateKey())
         }
@@ -93,7 +98,7 @@ class TokenStore(context: Context) {
 
     private fun getOrCreateKey(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        (ks.getEntry(keyAlias, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
 
         val gen = KeyGenerator.getInstance(
             KeyProperties.KEY_ALGORITHM_AES,
@@ -101,7 +106,7 @@ class TokenStore(context: Context) {
         )
         gen.init(
             KeyGenParameterSpec.Builder(
-                KEY_ALIAS,
+                keyAlias,
                 KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
             )
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)

@@ -249,6 +249,9 @@ object GogInstaller {
         forgetChoice(context)
         if (!File(depot, MARKER).delete()) throw IOException("could not finish unpacking into $depot")
         LauncherLog.log("gog: finished; the game is in $depot")
+        // An installer this app downloaded has done its job. One the user
+        // picked is theirs, and stays.
+        if (GogFetcher.isOurs(context, uri)) GogFetcher.clear(context)
         send(DepotCopy.Progress(STEP, 1f, "done"))
     }.flowOn(Dispatchers.IO)
 

@@ -86,6 +86,7 @@ object BuildReset {
             // are the app's, and are what is in the way of a new version.
             DepotLocation.forget(context)
             GogInstaller.forgetChoice(context)
+            GogFetcher.clear(context)
             freed += removeGameFiles(context)
         }
 
