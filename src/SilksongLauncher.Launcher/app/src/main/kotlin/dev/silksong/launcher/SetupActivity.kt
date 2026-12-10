@@ -46,6 +46,7 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -84,6 +85,17 @@ class SetupActivity : Activity() {
          * how it was reported.
          */
         const val EXTRA_RESET = "dev.silksong.launcher.extra.RESET"
+
+        /**
+         * "Change game files", from the launcher's rebuild prompt.
+         *
+         * That prompt is what an app update leads to, and its other button
+         * starts the port at once -- which hides this screen's own "Change
+         * game files" for the whole half hour. An update is exactly when new
+         * game files are likeliest (a game patch or DLC dropped alongside),
+         * so the choice is offered before the port rather than after it.
+         */
+        const val EXTRA_CHOOSE_SOURCE = "dev.silksong.launcher.extra.CHOOSE_SOURCE"
 
         // Where setup hands off to. The launcher is the app's home screen --
         // Steam login, cloud saves, and the button that starts the game; this
@@ -182,6 +194,11 @@ class SetupActivity : Activity() {
             intent.removeExtra(EXTRA_RESET)
             LauncherLog.log("setup: resetting the build on request")
             clearBuild()
+        }
+        if (savedInstanceState == null && intent?.getBooleanExtra(EXTRA_CHOOSE_SOURCE, false) == true) {
+            intent.removeExtra(EXTRA_CHOOSE_SOURCE)
+            LauncherLog.log("setup: choosing new game files on request")
+            chooseSource()
         }
     }
 
@@ -387,7 +404,16 @@ class SetupActivity : Activity() {
         })
         root.addView(quiet, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        return root
+        // Scrolls rather than clips: on a landscape screen the porting text
+        // alone is enough to push the row above off the bottom, and with it
+        // the logs and the reset. Filling the viewport keeps a short screen
+        // centred as before.
+        return ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(Color.parseColor("#0D0A0B"))
+            addView(root, ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
     }
 
     /** The small text-only actions under the buttons that matter. */
@@ -579,7 +605,13 @@ class SetupActivity : Activity() {
                 )
                 primary.text = "Start porting"
                 primary.visibility = View.VISIBLE
-                secondary.visibility = View.GONE
+                // Beside the big button rather than in the small row under
+                // it: the porting text is long enough to push that row off a
+                // landscape screen, and this is the screen an app update
+                // lands on -- exactly when new game files (a patch, a DLC)
+                // are likeliest to need choosing.
+                secondary.text = "Change game files"
+                secondary.visibility = View.VISIBLE
             }
             else -> {
                 status.text = message ?: "Where is your copy of Silksong?"
@@ -736,8 +768,11 @@ class SetupActivity : Activity() {
             return
         }
         refresh()
-        if (haveGameFiles()) return
-        for (dir in depotDirs) LauncherLog.log("depot $dir: ${PlayerImage.depotProblem(dir)}")
+        // "Change game files" on the ready screen as well as "More options"
+        // on the others: both are the same list of sources.
+        if (!haveGameFiles()) {
+            for (dir in depotDirs) LauncherLog.log("depot $dir: ${PlayerImage.depotProblem(dir)}")
+        }
         chooseSource()
     }
 

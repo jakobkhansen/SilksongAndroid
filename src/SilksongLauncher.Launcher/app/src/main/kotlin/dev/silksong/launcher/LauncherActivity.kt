@@ -758,6 +758,17 @@ class LauncherActivity : Activity() {
                 )
                 finish()
             }
+            // Here as well as on the setup screen, because "Resume build"
+            // starts the port at once and that screen hides its own button
+            // while one runs. An app update is what usually brings this
+            // prompt up, and new game files often arrive at the same time.
+            .setNeutralButton("Change game files") { _, _ ->
+                startActivity(
+                    Intent(this, SetupActivity::class.java)
+                        .putExtra(SetupActivity.EXTRA_CHOOSE_SOURCE, true),
+                )
+                finish()
+            }
             .setNegativeButton("Not now", null)
             .show()
         return false
