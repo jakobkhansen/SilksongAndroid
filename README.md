@@ -17,14 +17,12 @@ Steam integration for game files and cloud saves, and the same for the GOG versi
 ## Features
 
 - **Dual screen**: Full implementation of the in-game menu for dual screen devices. Show map, use items, change your crest and more
-- **Steam integration (optional)**: Sign in to Steam if you want the app to download game files and/or your Steam cloud saves for you
-- **GOG support**: Own the game on GOG? Sign in to GOG and the app downloads it and syncs your GOG cloud saves, or pick the Linux installer (`.sh`) yourself (see [GOG](#gog))
+- **Steam and GOG integration (optional)**: Sign in to Steam or GOG and the app downloads the game files and syncs your cloud saves for you
 - **High performance**: Compiles to native arm64 via IL2CPP and uses Vulkan shaders
 - **Fully open source and legal**: Supply your own game files manually, or sign in to Steam or GOG and the app downloads them for you
 - **Compilation on device**: Download the APK and supply the game files, porting happens on device (20–30 min on Snapdragon 8 Gen 2)
-- **Mod support (beta)**: BepInEx 5 plugin support (see [Mod support](#modsupport))
+- **Mod support (beta)**: BepInEx 5 plugin support (see [Mod support](#mod-support-beta))
 - **QoL settings**: Skip intro, set resolution, auto upload/download cloud saves etc.
-- **Low input latency**: Direct present shows the newest frame at every refresh, about 30 ms less input lag at 60 Hz (can be turned off in settings)
 - **Any device**: Any Android device works, single screen as well.
 
 ## Setup
