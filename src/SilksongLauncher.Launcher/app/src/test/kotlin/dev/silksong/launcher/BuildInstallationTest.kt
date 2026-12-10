@@ -210,4 +210,32 @@ class BuildInstallationTest {
         UnityFetcher.markCurrent(unity)
         assertTrue(UnityFetcher.isPresent(unity))
     }
+
+    @Test fun readsTheAssemblyVersionFromTheVersionResource() {
+        fun utf16(s: String) = s.toByteArray(Charsets.UTF_16LE)
+        val dll = byteArrayOf(0x4d, 0x5a, 1, 2, 3) +
+            utf16("FileVersion\u0000") + utf16("9.9.9.9\u0000") +
+            utf16("Assembly Version\u0000") + ByteArray(2) + utf16("1.15.0.0\u0000") + ByteArray(8)
+
+        assertEquals("1.15.0.0", UnityFetcher.assemblyVersion(dll))
+        assertEquals(null, UnityFetcher.assemblyVersion(utf16("FileVersion\u00001.15.0.0\u0000")))
+    }
+
+    @Test fun takesEveryNumberedPlayerFileInNumericOrder() {
+        val data = temp.newFolder("Game_Data")
+        for (name in listOf(
+            "level0", "level10", "level2", "level0.resS", "sharedassets1.assets", "sharedassets0.assets",
+            "sharedassets0.assets.resS", "resources.assets.resS", "sharedassets0.resource", "globalgamemanagers",
+        )) File(data, name).writeText("x")
+
+        assertEquals(listOf("level0", "level2", "level10"), PlayerImage.numbered(data, PlayerImage.LEVEL))
+        assertEquals(
+            listOf("sharedassets0.assets", "sharedassets1.assets"),
+            PlayerImage.numbered(data, PlayerImage.SHARED_ASSETS),
+        )
+        assertEquals(
+            listOf("level0.resS", "resources.assets.resS", "sharedassets0.assets.resS", "sharedassets0.resource"),
+            PlayerImage.streamedData(data),
+        )
+    }
 }

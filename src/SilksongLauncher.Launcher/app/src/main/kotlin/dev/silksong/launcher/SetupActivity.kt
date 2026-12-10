@@ -1492,6 +1492,21 @@ class SetupActivity : Activity() {
                 }
                 PlayerImage.wrongBuildProblem(depot)?.let { throw java.io.IOException(it) }
 
+                // Per build rather than with the engine: which release of the
+                // package is right is the game's to say, and a new version of
+                // the game can move it. What was compiled from another release
+                // is redone.
+                val inputSystemBefore = withContext(Dispatchers.IO) { UnityFetcher.installedInputSystem(unity) }
+                UnityFetcher.ensureInputSystem(unity, depot).collect { setBusy(true, it.step, it.fraction, it.detail) }
+                withContext(Dispatchers.IO) {
+                    val now = UnityFetcher.installedInputSystem(unity)
+                    if (inputSystemBefore != null && now != inputSystemBefore) {
+                        LauncherLog.log("input system: changed release; recompiling and reconverting")
+                        PackageCompiler.invalidate(out)
+                        Il2cppConverter.invalidate(out)
+                    }
+                }
+
                 // ── Step 3: building ──────────────────────────────────────
                 setStep(buildStep, "Building Silksong")
                 if (!PackageCompiler.isPresent(out)) {

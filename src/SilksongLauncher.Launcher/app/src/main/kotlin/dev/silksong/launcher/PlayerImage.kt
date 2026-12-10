@@ -66,6 +66,30 @@ object PlayerImage {
     private val UNITY_VERSION get() = UnityFetcher.UNITY_VERSION
 
     /**
+     * A player's serialized files come numbered -- one levelN per scene in
+     * the build list, one sharedassetsN.assets per scene with assets of its
+     * own -- and how many there are is the game's to decide. This game has
+     * level0 and sharedassets0.assets today; a version that adds a scene to
+     * the build list adds a pair, and naming them here would drop the new
+     * ones from the image without a word.
+     */
+    internal val LEVEL = Regex("""level\d+""")
+    internal val SHARED_ASSETS = Regex("""sharedassets\d+\.assets""")
+
+    /** The names in [data] matching [pattern], in numeric order. */
+    internal fun numbered(data: File, pattern: Regex): List<String> =
+        data.list().orEmpty().filter { pattern.matches(it) }
+            .sortedWith(compareBy({ it.length }, { it }))
+
+    /**
+     * Data the serialized files stream from rather than contain: textures and
+     * meshes in .resS, audio in .resource, each named after the file that
+     * reads it. All of them, for the same reason as [numbered].
+     */
+    internal fun streamedData(data: File): List<String> =
+        data.list().orEmpty().filter { it.endsWith(".resS") || it.endsWith(".resource") }.sorted()
+
+    /**
      * Where the assembled image goes.
      *
      * Deliberately not "Data", which is what it is called once installed.
@@ -240,11 +264,11 @@ object PlayerImage {
         File(img, "Managed/Metadata").mkdirs()
         File(img, "Managed/Resources").mkdirs()
 
-        // The three top-level .assets files carry the game's shaders, and each
+        // The top-level .assets files carry the game's shaders, and each
         // shader holds a slice per graphics API. Reducing them to the Vulkan
         // slice and retargeting happens in one pass, straight from the depot,
         // so the depot is the only input this step has.
-        val shaderFiles = listOf("globalgamemanagers.assets", "resources.assets", "sharedassets0.assets")
+        val shaderFiles = listOf("globalgamemanagers.assets", "resources.assets") + numbered(data, SHARED_ASSETS)
         for ((n, name) in shaderFiles.withIndex()) {
             coroutineContext.ensureActive()
             val src = File(data, name)
@@ -255,10 +279,9 @@ object PlayerImage {
 
         send(Progress("Assembling the player image", -1f, "copying"))
         for (name in listOf(
-            "globalgamemanagers", "level0", "boot.config", "RuntimeInitializeOnLoads.json",
+            "globalgamemanagers", "boot.config", "RuntimeInitializeOnLoads.json",
             "ScriptingAssemblies.json", "app.info",
-            "globalgamemanagers.assets.resS", "resources.assets.resS",
-        )) {
+        ) + numbered(data, LEVEL) + streamedData(data)) {
             val f = File(data, name)
             if (f.isFile) f.copyTo(File(img, name), overwrite = true)
         }
@@ -278,9 +301,8 @@ object PlayerImage {
 
         send(Progress("Normalising the player image", -1f, "version and platform"))
         for (name in listOf(
-            "globalgamemanagers", "level0", "globalgamemanagers.assets",
-            "resources.assets", "sharedassets0.assets",
-        )) {
+            "globalgamemanagers", "globalgamemanagers.assets", "resources.assets",
+        ) + numbered(data, LEVEL) + numbered(data, SHARED_ASSETS)) {
             val f = File(img, name)
             if (!f.isFile) continue
             coroutineContext.ensureActive()

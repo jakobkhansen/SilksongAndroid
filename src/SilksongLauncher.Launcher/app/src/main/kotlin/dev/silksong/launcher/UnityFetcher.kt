@@ -89,11 +89,14 @@ object UnityFetcher {
         val detail: String = "",
     )
 
-    /** True once every piece is on disk, and they are this app's [ENGINE]. */
+    /**
+     * True once every piece of the engine is on disk, and they are this app's
+     * [ENGINE]. The Input System is not one of them: its version follows the
+     * game rather than the engine, see [ensureInputSystem].
+     */
     fun isPresent(root: File): Boolean =
         isCurrent(root) &&
             File(root, "editor/Editor/Data/il2cpp/build/deploy/il2cpp.dll").isFile &&
-            File(packageDir(root), "InputSystem/Unity.InputSystem.asmdef").isFile &&
             engineLibsIn(File(root, "android")) != null
 
     /**
@@ -166,11 +169,6 @@ object UnityFetcher {
         if (!File(editor, "Editor/Data/il2cpp/build/deploy/il2cpp.dll").isFile) {
             send(Progress("Unity IL2CPP toolchain", 0f, "connecting"))
             fetchEditor(editor) { done, total -> report("Unity IL2CPP toolchain", done, total) }
-        }
-
-        if (!File(packageDir(root), "InputSystem/Unity.InputSystem.asmdef").isFile) {
-            send(Progress("Unity Input System", 0f, "connecting"))
-            fetchInputSystem(root) { done, total -> report("Unity Input System", done, total) }
         }
 
         val android = File(root, "android")
@@ -317,8 +315,10 @@ object UnityFetcher {
     /** Raised once every wanted tree has been passed. Not an error. */
     private class Enough : java.io.IOException("done reading")
 
-    private fun sha256(f: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
+    private fun sha256(f: File): String = digest(f, "SHA-256")
+
+    private fun digest(f: File, algorithm: String): String {
+        val digest = MessageDigest.getInstance(algorithm)
         f.inputStream().use { input ->
             val buf = ByteArray(1 shl 16)
             while (true) {
@@ -388,35 +388,136 @@ object UnityFetcher {
      * changed in between -- but it worked by luck, and luck is not a property
      * to build on.
      *
-     * To re-derive it for another depot or another game, read the
-     * AssemblyVersion of the depot's own copy:
+     * So the version is read out of the depot's own copy on every build (see
+     * [inputSystemVersionFor]) rather than pinned: a game update that moves
+     * to another release of the package gets that release, instead of having
+     * its assemblies run against the one this app happened to know about.
      *
-     *     [System.Reflection.AssemblyName]::GetAssemblyName(
-     *         "<depot>/<game>_Data/Managed/Unity.InputSystem.dll").Version
-     *
-     * and take the first three parts. Then replace the digest below with the
-     * SHA-256 of the matching tarball.
+     * [INPUTSYSTEM_VERSION] is the release the game is known to ship, and the
+     * one used when the depot's copy cannot be read. It is the only release
+     * with a digest pinned here; any other is checked against the SHA-1
+     * Unity's registry publishes for it.
      */
     private const val INPUTSYSTEM_VERSION = "1.14.2"
     private const val INPUTSYSTEM_SHA256 =
         "875008478396009708fdcd333d8b3108097a575652e36e9f3ecde66e0af21f26"
+
+    /** Only for the progress bar; every release is around this size. */
     private const val INPUTSYSTEM_BYTES = 16_856_398L
+
+    private const val PACKAGE_REGISTRY = "https://packages.unity.com/com.unity.inputsystem"
 
     fun packageDir(root: File): File = File(root, "packages/com.unity.inputsystem")
 
-    private suspend fun fetchInputSystem(root: File, onProgress: (Long, Long) -> Unit) {
+    /**
+     * Which release of the Input System the game in [depot] was built with.
+     *
+     * The package's AssemblyVersion is its release number with a trailing
+     * ".0", so the first three parts are the version to fetch. Falls back to
+     * [INPUTSYSTEM_VERSION], with a log line, when the depot's copy is missing
+     * or unreadable.
+     */
+    fun inputSystemVersionFor(depot: File): String {
+        val dll = PlayerImage.depotData(depot)?.let { File(it, "Managed/Unity.InputSystem.dll") }
+        val version = dll?.takeIf { it.isFile }
+            ?.let { runCatching { assemblyVersion(it.readBytes()) }.getOrNull() }
+            ?.split('.')?.take(3)?.joinToString(".")
+        if (version == null) {
+            LauncherLog.log("input system: could not read the game's version from $dll; using $INPUTSYSTEM_VERSION")
+            return INPUTSYSTEM_VERSION
+        }
+        return version
+    }
+
+    /**
+     * The "Assembly Version" Roslyn writes into every assembly's version
+     * resource, as UTF-16: the key, a NUL, padding to a 4-byte boundary, then
+     * the value. Android has no System.Reflection to ask, and this is the one
+     * place the version is stored as plain text.
+     */
+    internal fun assemblyVersion(dll: ByteArray): String? {
+        val key = "Assembly Version\u0000".toByteArray(Charsets.UTF_16LE)
+        val at = indexOf(dll, key)
+        if (at < 0) return null
+        var i = at + key.size
+        while (i + 1 < dll.size && dll[i].toInt() == 0 && dll[i + 1].toInt() == 0) i += 2
+        val value = StringBuilder()
+        while (i + 1 < dll.size && value.length <= 32) {
+            val c = (dll[i].toInt() and 0xff) or ((dll[i + 1].toInt() and 0xff) shl 8)
+            if (c == 0) break
+            value.append(c.toChar())
+            i += 2
+        }
+        return value.toString().takeIf { Regex("""\d+(\.\d+){1,3}""").matches(it) }
+    }
+
+    private fun indexOf(haystack: ByteArray, needle: ByteArray): Int {
+        outer@ for (i in 0..haystack.size - needle.size) {
+            for (j in needle.indices) if (haystack[i + j] != needle[j]) continue@outer
+            return i
+        }
+        return -1
+    }
+
+    /** The release whose source is under [packageDir], or null when there is none. */
+    fun installedInputSystem(root: File): String? {
+        val dir = packageDir(root)
+        if (!File(dir, "InputSystem/Unity.InputSystem.asmdef").isFile) return null
+        return runCatching {
+            org.json.JSONObject(File(dir, "package.json").readText()).optString("version")
+        }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * Puts the Input System release the game in [depot] was built with under
+     * [packageDir], unless it is already there. Cheap when it is: one read of
+     * the depot's assembly and one of the package's package.json.
+     *
+     * Whatever was compiled from a previous release is the caller's to
+     * invalidate; compare [installedInputSystem] before and after.
+     */
+    fun ensureInputSystem(root: File, depot: File): Flow<Progress> = channelFlow {
+        val want = inputSystemVersionFor(depot)
+        val have = installedInputSystem(root)
+        if (have == want) return@channelFlow
+        LauncherLog.log("input system: ${have ?: "none"} -> $want")
+        send(Progress("Unity Input System $want", 0f, "connecting"))
+        fetchInputSystem(root, want) { done, total ->
+            trySend(Progress("Unity Input System $want", done.toFloat() / total, mb(done, total)))
+        }
+        send(Progress("Unity Input System $want", 1f, "ready"))
+    }.flowOn(Dispatchers.IO)
+
+    /**
+     * The digest [version]'s tarball must have, as (algorithm, lowercase hex).
+     * The known release is pinned; any other is taken from Unity's registry,
+     * over HTTPS, which publishes an npm-style SHA-1 for every release.
+     */
+    private fun inputSystemDigest(version: String): Pair<String, String> {
+        if (version == INPUTSYSTEM_VERSION) return "SHA-256" to INPUTSYSTEM_SHA256
+        val doc = open(PACKAGE_REGISTRY).use { it.readBytes().toString(Charsets.UTF_8) }
+        val release = org.json.JSONObject(doc).getJSONObject("versions").optJSONObject(version)
+            ?: throw java.io.IOException("com.unity.inputsystem $version is not in Unity's package registry")
+        val sha1 = release.getJSONObject("dist").optString("shasum").lowercase()
+        if (!Regex("[0-9a-f]{40}").matches(sha1)) {
+            throw java.io.IOException("com.unity.inputsystem $version: the registry gives no usable checksum")
+        }
+        return "SHA-1" to sha1
+    }
+
+    private suspend fun fetchInputSystem(root: File, version: String, onProgress: (Long, Long) -> Unit) {
         val dest = packageDir(root)
-        val url = "https://packages.unity.com/com.unity.inputsystem/-/" +
-            "com.unity.inputsystem-$INPUTSYSTEM_VERSION.tgz"
+        val (algorithm, want) = inputSystemDigest(version)
+        val url = "$PACKAGE_REGISTRY/-/com.unity.inputsystem-$version.tgz"
         val tmp = File(root, "inputsystem.tgz")
         open(url).use { raw ->
             val counted = CountingInputStream(raw, INPUTSYSTEM_BYTES, onProgress)
             tmp.outputStream().use { out -> counted.copyTo(out, 1 shl 16) }
         }
-        val got = sha256(tmp)
-        if (got != INPUTSYSTEM_SHA256) {
+        val got = digest(tmp, algorithm)
+        if (got != want) {
             tmp.delete()
-            throw java.io.IOException("com.unity.inputsystem: expected sha256 $INPUTSYSTEM_SHA256 but got $got")
+            throw java.io.IOException("com.unity.inputsystem $version: expected $algorithm $want but got $got")
         }
         dest.deleteRecursively()
         dest.mkdirs()
