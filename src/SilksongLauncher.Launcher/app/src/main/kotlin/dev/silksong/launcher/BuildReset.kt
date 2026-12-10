@@ -202,6 +202,51 @@ object BuildReset {
         return freed
     }
 
+    /**
+     * Deletes the porting tools and the compile cache, to give the space back
+     * between ports. The game that was built from them is left alone and still
+     * plays: nothing it runs from lives in any of these.
+     *
+     *   gone    unity/          Unity's IL2CPP, Android module and Input
+     *                           System, ~1 GB -- but not its engine stamp
+     *           toolchain/      clang, lld and the NDK sysroot
+     *           build/obj/      the compiled objects that make a rebuild
+     *                           minutes rather than twenty
+     *
+     * The next port fetches the tools again (each fetcher's isPresent goes
+     * false) and compiles everything from cold; build-il2cpp.sh recreates obj/
+     * and its hash manifest on its own.
+     *
+     * The engine stamp is kept because the tools are what is being thrown
+     * away, not the engine: without it the next port would take the directory
+     * for another engine's and run [clearEngine], uninstalling the game before
+     * it is rebuilt.
+     *
+     * One thing does depend on unity/ after a build: [UnityDex.repair] redexes
+     * the player classes from the module's jar. Without the module it reports
+     * that it cannot, and a re-port fetches it again.
+     */
+    fun clearCache(context: Context): Long {
+        val unity = UnityFetcher.rootFor(context)
+        var freed = removeChildren(unity, keep = UNITY_CACHE_KEEP)
+        freed += remove(Toolchain.rootFor(context))
+        freed += remove(File(Il2cppConverter.rootFor(context), "obj"))
+        LauncherLog.log("clear cache: freed ${freed / 1024 / 1024} MB; the next port fetches the tools again")
+        return freed
+    }
+
+    /** True when [clearCache] would find something to delete. */
+    fun hasCache(context: Context): Boolean {
+        val unity = UnityFetcher.rootFor(context)
+        if (unity.list().orEmpty().any { it !in UNITY_CACHE_KEEP }) return true
+        // Not the directory itself: the exec probe recreates toolchain/probe
+        // on every launch, and a few KB is nothing to offer to clear.
+        if (File(Toolchain.rootFor(context), "usr").exists()) return true
+        return File(Il2cppConverter.rootFor(context), "obj").exists()
+    }
+
+    private val UNITY_CACHE_KEEP = setOf("engine")
+
     /** Engine-independent, under unity/. */
     private val UNITY_KEEP = setOf("packages")
 

@@ -101,6 +101,13 @@ When Silksong gets an update, port the new version:
 Your saves and your Steam and GOG sign-ins are kept. The app's settings and the game's own settings
 are reset.
 
+## Freeing space
+
+Once the game is ported, **Settings → Clear build cache** deletes the porting tools (Unity, the
+C++ compiler and the Android sysroot, about 1.4 GB to download) and the compiled C++ cache. The game
+stays playable. The next port or rebuild downloads the tools again and compiles everything from
+scratch, so it takes longer.
+
 ## Mod support (beta)
 
 BepInEx 5 plugins work, with one catch: since the games compiles to C++ code to get

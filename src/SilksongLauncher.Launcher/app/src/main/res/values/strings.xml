@@ -56,6 +56,13 @@
     <string name="settings_clear_build_confirm">Reset and re-port</string>
     <string name="settings_clear_build_working">Resetting…</string>
     <string name="settings_clear_build_failed">Could not reset: %1$s</string>
+    <string name="settings_clear_cache">Clear build cache</string>
+    <string name="settings_clear_cache_title">Clear build cache?</string>
+    <string name="settings_clear_cache_message">Deletes the porting tools (Unity, the C++ compiler and the Android sysroot) and the compiled C++ cache.\n\nThe game stays installed and playable. The next time you port or rebuild, the tools are downloaded again (about 1.4 GB) and everything is compiled from scratch, so it will be a bit slower.</string>
+    <string name="settings_clear_cache_confirm">Clear cache</string>
+    <string name="settings_clear_cache_working">Clearing…</string>
+    <string name="settings_clear_cache_done">Freed %1$d MB.</string>
+    <string name="settings_clear_cache_failed">Could not clear the cache: %1$s</string>
     <string name="settings_cancel">Cancel</string>
 
     <string name="settings_back">Back</string>

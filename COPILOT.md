@@ -142,7 +142,10 @@ files arrive (copied in or downloaded), `BuildReset.clearGameDerived` drops the
 conversion, the Input System, the image and the content stamps. The native
 objects are kept, because they are reused by content hash. To replace the game,
 for example after a Silksong update, use Reset and re-port with **Also delete
-the game files** ticked.
+the game files** ticked. Settings → Clear build cache (`BuildReset.clearCache`)
+is the other way round: it deletes `unity/` (except its `engine` stamp),
+`toolchain/` and `build/obj`, and keeps the installed game. The next port
+fetches the tools again and compiles from cold.
 
 The installed game has a separate completion marker, `files/pkg/.built`.
 It holds a signature of the APK's on-device assets and the Unity engine, so an

@@ -51,6 +51,7 @@ class SettingsActivity : Activity() {
     private lateinit var swWideAspect: Switch
     private lateinit var swDirectPresent: Switch
     private lateinit var btnClearBuild: Button
+    private lateinit var btnClearCache: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -147,6 +148,49 @@ class SettingsActivity : Activity() {
         findViewById<Button>(R.id.btn_settings_logs).setOnClickListener {
             startActivity(Intent(this, LogActivity::class.java))
         }
+
+        btnClearCache = findViewById(R.id.btn_clear_cache)
+        btnClearCache.setOnClickListener { confirmClearCache() }
+        refreshClearCache()
+    }
+
+    private fun refreshClearCache() {
+        btnClearCache.isEnabled = BuildReset.hasCache(this)
+        btnClearCache.alpha = if (btnClearCache.isEnabled) 1f else 0.4f
+    }
+
+    private fun confirmClearCache() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.settings_clear_cache_title)
+            .setMessage(R.string.settings_clear_cache_message)
+            .setNegativeButton(R.string.settings_cancel, null)
+            .setPositiveButton(R.string.settings_clear_cache_confirm) { _, _ -> clearCache() }
+            .show()
+    }
+
+    private fun clearCache() {
+        val progress = AlertDialog.Builder(this)
+            .setMessage(getString(R.string.settings_clear_cache_working))
+            .setCancelable(false)
+            .show()
+
+        Thread({
+            val result = runCatching { BuildReset.clearCache(this) }
+            result.exceptionOrNull()?.let { LauncherLog.log("could not clear the build cache", it) }
+            runOnUiThread {
+                runCatching { progress.dismiss() }
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                refreshClearCache()
+                val message = result.fold(
+                    { getString(R.string.settings_clear_cache_done, (it / 1024 / 1024).toInt()) },
+                    { getString(R.string.settings_clear_cache_failed, it.message ?: it.javaClass.simpleName) },
+                )
+                AlertDialog.Builder(this)
+                    .setMessage(message)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show()
+            }
+        }, "clear-cache").start()
     }
 
     /**
