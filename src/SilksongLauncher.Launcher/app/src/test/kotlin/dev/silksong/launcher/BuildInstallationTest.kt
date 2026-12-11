@@ -203,12 +203,36 @@ class BuildInstallationTest {
         )) File(unity, path).apply { parentFile!!.mkdirs(); writeText("piece") }
 
         // Every download made before the stamp existed was 6000.0.50f1.
-        assertFalse(UnityFetcher.isPresent(unity))
-        File(unity, "engine").writeText("6000.0.50f1 (f1ef1dca8bff)")
-        assertFalse(UnityFetcher.isPresent(unity))
+        assertFalse(UnityFetcher.isPresent(unity, "6000.0.61f1"))
+        File(unity, "engine").writeText("6000.0.52f1 (9e4086222921)")
+        assertFalse(UnityFetcher.isPresent(unity, "6000.0.61f1"))
+        assertTrue(UnityFetcher.isPresent(unity, "6000.0.52f1"))
 
-        UnityFetcher.markCurrent(unity)
-        assertTrue(UnityFetcher.isPresent(unity))
+        UnityFetcher.markCurrent(unity, UnityFetcher.resolve("6000.0.61f1"))
+        assertEquals("6000.0.61f1 (74a0adb02c31)", UnityFetcher.stampedEngine(unity))
+        assertTrue(UnityFetcher.isPresent(unity, "6000.0.61f1"))
+    }
+
+    @Test fun buildsEachGameWithTheEngineMappedToItsUnityVersion() {
+        // The game before its 6000.0.61f1 update: a private branch nobody can fetch.
+        assertEquals("6000.0.52f1", UnityFetcher.engineVersionFor("6000.0.50f1-uum-100966-branch1"))
+        assertEquals("6000.0.61f1", UnityFetcher.engineVersionFor("6000.0.61f1"))
+        // Anything unmapped gets the public release of its own version.
+        assertEquals("6000.0.70f1", UnityFetcher.engineVersionFor("6000.0.70f1-uum-1-branch2"))
+    }
+
+    @Test fun readsTheUnityVersionOutOfASerializedFileHeader() {
+        fun header(format: Int, at: Int, version: String) = ByteArray(128).also { h ->
+            java.nio.ByteBuffer.wrap(h, 8, 4).putInt(format)
+            version.toByteArray(Charsets.US_ASCII).copyInto(h, at)
+        }
+        assertEquals(
+            "6000.0.50f1-uum-100966-branch1",
+            UnityFetcher.serializedFileVersion(header(22, 48, "6000.0.50f1-uum-100966-branch1")),
+        )
+        assertEquals("2020.3.48f1", UnityFetcher.serializedFileVersion(header(21, 20, "2020.3.48f1")))
+        assertEquals(null, UnityFetcher.serializedFileVersion(header(22, 20, "6000.0.61f1")))
+        assertEquals(null, UnityFetcher.serializedFileVersion(ByteArray(8)))
     }
 
     @Test fun readsTheAssemblyVersionFromTheVersionResource() {

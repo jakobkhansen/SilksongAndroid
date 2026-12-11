@@ -158,10 +158,11 @@ object BuildReset {
 
     /**
      * Deletes one Unity engine and everything built from it, so that the
-     * engine this app pins can be fetched and the game built against that.
+     * engine the game needs can be fetched and the game built against that.
      *
      * Narrower than [clear], because nobody asked for this: it runs once after
-     * an app update that changes [UnityFetcher.ENGINE]. So it keeps everything
+     * a game or app update moves the game to another engine (see
+     * [UnityFetcher.engineVersionFor]). So it keeps everything
      * that does not depend on the engine -- the settings, the remembered depot
      * folder and the retargeted content, which is minutes of rewriting bundles
      * to arrive at the same bytes -- and takes everything that does:

@@ -579,7 +579,7 @@ class LauncherActivity : Activity() {
 
     // ── Launch the game ────────────────────────────────────────────────
 
-    private val buildSignature: String by lazy { BuildInstallation.signature(assets) }
+    private val buildSignature: String get() = BuildInstallation.signature(assets, UnityFetcher.buildKey(this))
 
     private fun onLaunchClicked() {
         if (!ensureBuildReady()) return

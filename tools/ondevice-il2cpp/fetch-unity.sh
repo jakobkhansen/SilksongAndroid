@@ -40,15 +40,14 @@
 set -e
 
 ROOT="${ROOT:-/data/local/tmp/unity}"
-UNITY_VERSION="${UNITY_VERSION:-6000.0.52f1}"
-# The changeset is part of every download URL. It is the hash the player
-# reports at startup ("Version '6000.0.52f1 (9e4086222921)'").
-UNITY_CHANGESET="${UNITY_CHANGESET:-9e4086222921}"
+# The engine to build with. Not always the game's own version: the game before
+# its 6000.0.61f1 update was made with a private 6000.0.50f1 branch and is
+# built with 6000.0.52f1 -- see UnityFetcher.ENGINE_FOR_GAME, which the
+# launcher uses to pick one for whatever game files it is given.
+UNITY_VERSION="${UNITY_VERSION:-6000.0.61f1}"
 INPUTSYSTEM_VERSION="${INPUTSYSTEM_VERSION:-1.14.2}"
 BUILD_TOOLS="${BUILD_TOOLS:-r34}"
 
-DL="https://download.unity3d.com/download_unity/$UNITY_CHANGESET"
-mkdir -p "$ROOT" "$ROOT/dl"
 
 # Expected digests. Nothing is used before it has been checked against one of
 # these: a download that does not match is a download we have not tested
@@ -61,18 +60,44 @@ mkdir -p "$ROOT" "$ROOT/dl"
 # from the files this pipeline was built against.
 #
 # All are pinned to $UNITY_VERSION / $INPUTSYSTEM_VERSION / $BUILD_TOOLS above.
-# Changing any of those versions means replacing the digest beside it.
-ANDROID_PKG_MD5="cf56c6b46324f8e95f14063b4c5cfea8"
+# Changing any of those versions means replacing the digest beside it; the
+# engines are pinned per version below, matching UnityFetcher.PINNED.
 INPUTSYSTEM_SHA256="875008478396009708fdcd333d8b3108097a575652e36e9f3ecde66e0af21f26"
 BUILD_TOOLS_SHA256="e858c4b60069d0431051b225d384413b1643e1289b00a4825aed347f25bd510f"
 
 # The editor archive is verified per extracted file rather than over the bytes
 # they arrived in. That survives Unity repacking the archive, and it checks
-# what actually runs; Unity's published digest covers the whole 4.29 GB, which
+# what actually runs; Unity's published digest covers the whole 4 GB, which
 # is no use when most of it is never fetched.
-EDITOR_FILES="Editor/Data/il2cpp/build/deploy/il2cpp.dll 02d9d225cc8968fe39284dfbf2a9912796b3b0666d274294cfa6b90cf5e946bb
+#
+# The changeset is part of every download URL. It is the hash the player
+# reports at startup ("Version '6000.0.61f1 (74a0adb02c31)'"). EDITOR_BYTES is
+# the whole archive, the most a read of it can ever need.
+case "$UNITY_VERSION" in
+    6000.0.52f1)
+        UNITY_CHANGESET=9e4086222921
+        ANDROID_PKG_MD5=cf56c6b46324f8e95f14063b4c5cfea8
+        EDITOR_BYTES=4301350560
+        EDITOR_FILES="Editor/Data/il2cpp/build/deploy/il2cpp.dll 02d9d225cc8968fe39284dfbf2a9912796b3b0666d274294cfa6b90cf5e946bb
 Editor/Data/il2cpp/libil2cpp/il2cpp-config.h 38d4d2855d372bb2a12de7dce3cde110d1ec9780232a6a298153bee96c352259
 Editor/Data/MonoBleedingEdge/lib/mono/unityaot-linux/mscorlib.dll 488cadc98f9d6596ae954e6b9bbfbc72f6e1142ff9fa98de6cc9e8baf2034988"
+        ;;
+    6000.0.61f1)
+        UNITY_CHANGESET=74a0adb02c31
+        ANDROID_PKG_MD5=0bf2ccdd763b2099183c20d6ee3f6023
+        EDITOR_BYTES=4456301920
+        EDITOR_FILES="Editor/Data/il2cpp/build/deploy/il2cpp.dll 1dce82179954a6edbeb9c71cc20f05f2de3e22690c31078ee7acaa85aad0a1fe
+Editor/Data/il2cpp/libil2cpp/il2cpp-config.h 50c73a112814ed24a9c36c067f5f0bc4fc906657bdb4d185335a15be28e2cd6d
+Editor/Data/MonoBleedingEdge/lib/mono/unityaot-linux/mscorlib.dll ac34797a4113d642776394e192cededc7de5b781761de8fac3725a75aa783e9b"
+        ;;
+    *)
+        echo "[fetch] Unity $UNITY_VERSION has no pinned digests here (6000.0.52f1, 6000.0.61f1)." >&2
+        exit 1
+        ;;
+esac
+
+DL="https://download.unity3d.com/download_unity/$UNITY_CHANGESET"
+mkdir -p "$ROOT" "$ROOT/dl"
 
 # Where to stop reading the editor archive, as a first guess. This is not a
 # constant the result depends on: if the wanted trees have not all arrived by
@@ -179,7 +204,7 @@ fetch() {
 # instead of 4.29 GB.
 if wanted editor && ! have "$ROOT/editor/Editor/Data/il2cpp"; then
     limit=$((EDITOR_FIRST_TRY_MB * 1024 * 1024))
-    full=4301350560
+    full=$EDITOR_BYTES
     while :; do
         say "streaming $((limit / 1024 / 1024)) MiB of the editor archive for il2cpp + BCL"
         rm -rf "$ROOT/editor"; mkdir -p "$ROOT/editor"

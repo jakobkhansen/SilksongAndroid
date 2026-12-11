@@ -59,11 +59,13 @@ object PlayerImage {
     private const val GRAPHICS_APIS = "21"
 
     /**
-     * The version the stock engine reports. The depot is stamped with an
-     * internal branch build of the same numeric version, which the engine will
-     * not load, so every serialized file is normalised to this.
+     * The version the engine reports. The game's files may be stamped with
+     * another -- an internal branch build of the same numeric version, which
+     * the engine will not load, or an older release than the engine it is
+     * built with -- so every serialized file is normalised to this.
      */
-    private val UNITY_VERSION get() = UnityFetcher.UNITY_VERSION
+    private fun unityVersion(depot: File): String = UnityFetcher.engineVersionFor(depot)
+        ?: throw IOException("could not read which Unity version the game in $depot was made with")
 
     /**
      * A player's serialized files come numbered -- one levelN per scene in
@@ -160,7 +162,7 @@ object PlayerImage {
         val metadata = File(Il2cppConverter.dataDir(root), "Metadata/global-metadata.dat")
         val ggm = depotData(depot)?.let { File(it, "globalgamemanagers") }
         return buildString {
-            append(UNITY_VERSION).append('\n')
+            append(UnityFetcher.engineVersionFor(depot).orEmpty()).append('\n')
             append(GRAPHICS_APIS).append('\n')
             append(metadata.length()).append('/').append(metadata.lastModified()).append('\n')
             append(ggm?.length() ?: 0).append('/').append(ggm?.lastModified() ?: 0).append('\n')
@@ -247,6 +249,7 @@ object PlayerImage {
     ): Flow<Progress> = channelFlow {
         val data = depotData(depot)
             ?: throw IOException("no *_Data directory with globalgamemanagers under $depot")
+        val unityVersion = unityVersion(depot)
         val converted = Il2cppConverter.dataDir(root)
         if (!File(converted, "Metadata/global-metadata.dat").isFile) {
             throw IOException("the conversion has not run: no global-metadata.dat")
@@ -306,11 +309,11 @@ object PlayerImage {
             val f = File(img, name)
             if (!f.isFile) continue
             coroutineContext.ensureActive()
-            run(surgery, context, listOf("set-unity-version", f.absolutePath, UNITY_VERSION))
+            run(surgery, context, listOf("set-unity-version", f.absolutePath, unityVersion))
             retargetToAndroid(f)
         }
         File(img, "Resources/unity_builtin_extra").takeIf { it.isFile }?.let {
-            run(surgery, context, listOf("set-unity-version", it.absolutePath, UNITY_VERSION))
+            run(surgery, context, listOf("set-unity-version", it.absolutePath, unityVersion))
             retargetToAndroid(it)
         }
 
@@ -318,7 +321,7 @@ object PlayerImage {
         // the editor-only PlayerSettings table.
         val ggm = File(img, "globalgamemanagers")
         run(surgery, context, listOf("set-graphics-apis", ggm.absolutePath, GRAPHICS_APIS))
-        run(surgery, context, listOf("set-build-version", ggm.absolutePath, UNITY_VERSION))
+        run(surgery, context, listOf("set-build-version", ggm.absolutePath, unityVersion))
 
         setScriptingBackend(File(img, "boot.config"))
         registerPatches(img, root)

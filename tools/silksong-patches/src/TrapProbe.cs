@@ -23,8 +23,9 @@
 //      apply, and the prop renders in its authored pose. On stock Unity
 //      6000.0.50f1 that is UUM-107650: an Animator disabled and re-enabled
 //      from script writes only its default values until it is rebound, which
-//      is why the port runs 6000.0.52f1 (see UnityFetcher.UNITY_VERSION). If
-//      that pose is "deployed", it looks exactly like A and B.
+//      is why the port never builds that game with an engine older than
+//      6000.0.52f1 (see UnityFetcher.ENGINE_FOR_GAME). If that pose is
+//      "deployed", it looks exactly like A and B.
 //
 // Guessing between them costs a ~7 minute build each time, so this does not
 // guess. It dumps the three signals side by side — the parameter and its

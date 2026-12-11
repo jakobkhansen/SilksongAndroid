@@ -44,9 +44,11 @@ STEPS="${STEPS:-5,6}"
 
 PKG="${PKG:-com.jakobkhansen.silksong}"
 APP_LABEL="${APP_LABEL:-Hollow Knight: Silksong}"
-# The version the stock engine reports. The depot is stamped with an internal
-# branch build of the same numeric version and must be normalised to this.
-UNITY_VERSION="${UNITY_VERSION:-6000.0.52f1}"
+# The version the engine reports, which every serialized file is normalised to:
+# the game's files may carry another (the game before its 6000.0.61f1 update
+# was stamped with an internal 6000.0.50f1 branch, and is built with
+# UNITY_VERSION=6000.0.52f1). Must be the engine fetch-unity.sh fetched.
+UNITY_VERSION="${UNITY_VERSION:-6000.0.61f1}"
 # GraphicsDeviceType: 21=Vulkan. Android has no OpenGLCore(17), which is what a
 # Linux build leaves behind.
 GFX_APIS="${GFX_APIS:-21}"

@@ -232,7 +232,7 @@ class SetupActivity : Activity() {
 
     // ── what state are we in ───────────────────────────────────────────────
 
-    private val buildSignature: String by lazy { BuildInstallation.signature(assets) }
+    private val buildSignature: String get() = BuildInstallation.signature(assets, UnityFetcher.buildKey(this))
 
     /**
      * The game is built and ready to play.
@@ -1476,22 +1476,33 @@ class SetupActivity : Activity() {
 
                 // ── Step 2: the supporting tools ──────────────────────────
                 setStep(toolsStep, "Downloading supporting tools")
-                // An app update can move to another Unity engine, and every
-                // piece below finds the old one by a path that has not
-                // changed. So the old engine and what was built from it go
-                // first, once, before anything is fetched.
-                if (!UnityFetcher.isCurrent(unity)) {
-                    LauncherLog.log(
-                        "engine: ${UnityFetcher.stampedEngine(unity) ?: "unstamped"} -> ${UnityFetcher.ENGINE}",
+                // Which engine follows the game: the Unity version in its
+                // files, mapped to one that can be fetched and built with.
+                val gameUnity = withContext(Dispatchers.IO) { UnityFetcher.gameVersion(depot) }
+                    ?: throw java.io.IOException(
+                        "could not read which Unity version the game was made with from its globalgamemanagers",
                     )
-                    setBusy(true, "switching to Unity ${UnityFetcher.UNITY_VERSION}", -1f, "")
+                val engineVersion = UnityFetcher.engineVersionFor(gameUnity)
+                LauncherLog.log("engine: the game is Unity $gameUnity; building with $engineVersion")
+                // A game or app update can move to another Unity engine, and
+                // every piece below finds the old one by a path that has not
+                // changed. So the old engine and what was built from it go
+                // first, once, before anything is fetched -- but only once the
+                // new one is known to exist, so a failed lookup costs nothing.
+                if (!UnityFetcher.isCurrent(unity, engineVersion)) {
+                    setBusy(true, "switching to Unity $engineVersion", -1f, "")
+                    val engine = withContext(Dispatchers.IO) { UnityFetcher.resolve(engineVersion) }
+                    LauncherLog.log(
+                        "engine: ${UnityFetcher.stampedEngine(unity) ?: "unstamped"} -> ${engine.id}",
+                    )
                     withContext(Dispatchers.IO) {
                         BuildReset.clearEngine(this@SetupActivity, unity)
-                        UnityFetcher.markCurrent(unity)
+                        UnityFetcher.markCurrent(unity, engine)
                     }
                 }
-                if (!UnityFetcher.isPresent(unity)) {
-                    UnityFetcher.fetch(unity).collect { setBusy(true, it.step, it.fraction, it.detail) }
+                if (!UnityFetcher.isPresent(unity, engineVersion)) {
+                    val engine = withContext(Dispatchers.IO) { UnityFetcher.resolve(engineVersion) }
+                    UnityFetcher.fetch(unity, engine).collect { setBusy(true, it.step, it.fraction, it.detail) }
                 }
                 // The player's Java classes arrive with the module as ordinary
                 // Java bytecode, which ART cannot load. Dexing them here is

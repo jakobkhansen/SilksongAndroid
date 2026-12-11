@@ -39,7 +39,7 @@ class ModsActivity : Activity() {
 
     private lateinit var list: LinearLayout
     private lateinit var mods: File
-    private val buildSignature: String by lazy { BuildInstallation.signature(assets) }
+    private val buildSignature: String get() = BuildInstallation.signature(assets, UnityFetcher.buildKey(this))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

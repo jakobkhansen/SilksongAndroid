@@ -37,33 +37,196 @@ import kotlin.coroutines.coroutineContext
 
 object UnityFetcher {
 
-    // Not the game's own 6000.0.50f1. Stock 6000.0.50f1 has UUM-107650: an
-    // Animator disabled and re-enabled from script keeps running its state
-    // machine but writes only its default pose until it is rebound, which on
-    // this game leaves paid bellway toll machines standing, opened gates shut
-    // and sand worms frozen. 6000.0.52f1 is the first 6000.0 release with the
-    // fix (UUM-109250). The game itself was built on a private Unity branch of
-    // 6000.0.50f1 that is not published anywhere; see tools/depot-to-apk/README.md.
-    const val UNITY_VERSION = "6000.0.52f1"
+    /**
+     * One Unity release, as far as building a game with it goes.
+     *
+     * [editorSha256] is what the three files taken out of the editor archive
+     * must hash to. It is null for a release this app does not pin, one that
+     * was looked up in Unity's release API because a game update moved to it:
+     * Unity publishes a digest only for the archive as a whole, and most of
+     * that is never downloaded, so those files are trusted on HTTPS from
+     * Unity's own servers. The Android module is checked either way, against
+     * the MD5 Unity publishes for it.
+     */
+    data class Engine(
+        val version: String,
+        /** Part of every download URL, and the hash the player reports at startup. */
+        val changeset: String,
+        val androidPkgMd5: String,
+        val androidPkgBytes: Long,
+        val editorSha256: Map<String, String>? = null,
+    ) {
+        /** What [rootFor] is stamped with: "6000.0.61f1 (74a0adb02c31)". */
+        val id: String get() = "$version ($changeset)"
+        val downloads: String get() = "https://download.unity3d.com/download_unity/$changeset"
+    }
 
-    // The changeset is part of every download URL. It is the hash the player
-    // reports at startup: "Version '6000.0.52f1 (9e4086222921)'".
-    private const val CHANGESET = "9e4086222921"
-    private const val DL = "https://download.unity3d.com/download_unity/$CHANGESET"
+    private fun editor(il2cpp: String, config: String, mscorlib: String) = mapOf(
+        "Editor/Data/il2cpp/build/deploy/il2cpp.dll" to il2cpp,
+        "Editor/Data/il2cpp/libil2cpp/il2cpp-config.h" to config,
+        "Editor/Data/MonoBleedingEdge/lib/mono/unityaot-linux/mscorlib.dll" to mscorlib,
+    )
 
     /**
-     * Which engine this app runs. Everything downloaded under [rootFor] and
-     * everything built from it belongs to exactly one of these, so it is also
-     * part of [BuildInstallation.signature].
+     * The engines this app has built the game with, and checked. Anything
+     * else is looked up when a game needs it; see [resolve].
+     *
+     * The Android module's MD5 and size are Unity's own, published per
+     * artifact through its releases API; for these versions the module is
+     * offered only as a macOS .pkg. The editor digests are of the files
+     * extracted from the Linux editor archive.
      */
-    const val ENGINE = "$UNITY_VERSION ($CHANGESET)"
+    private val PINNED = listOf(
+        Engine(
+            "6000.0.52f1", "9e4086222921",
+            "cf56c6b46324f8e95f14063b4c5cfea8", 673_854_911L,
+            editor(
+                "02d9d225cc8968fe39284dfbf2a9912796b3b0666d274294cfa6b90cf5e946bb",
+                "38d4d2855d372bb2a12de7dce3cde110d1ec9780232a6a298153bee96c352259",
+                "488cadc98f9d6596ae954e6b9bbfbc72f6e1142ff9fa98de6cc9e8baf2034988",
+            ),
+        ),
+        Engine(
+            "6000.0.61f1", "74a0adb02c31",
+            "0bf2ccdd763b2099183c20d6ee3f6023", 675_183_137L,
+            editor(
+                "1dce82179954a6edbeb9c71cc20f05f2de3e22690c31078ee7acaa85aad0a1fe",
+                "50c73a112814ed24a9c36c067f5f0bc4fc906657bdb4d185335a15be28e2cd6d",
+                "ac34797a4113d642776394e192cededc7de5b781761de8fac3725a75aa783e9b",
+            ),
+        ),
+    ).associateBy { it.version }
 
-    private const val IL2CPP_DLL_SHA256 =
-        "02d9d225cc8968fe39284dfbf2a9912796b3b0666d274294cfa6b90cf5e946bb"
-    private const val IL2CPP_CONFIG_SHA256 =
-        "38d4d2855d372bb2a12de7dce3cde110d1ec9780232a6a298153bee96c352259"
-    private const val MSCORLIB_SHA256 =
-        "488cadc98f9d6596ae954e6b9bbfbc72f6e1142ff9fa98de6cc9e8baf2034988"
+    /**
+     * The game's Unity version -> the engine to build it with, for the games
+     * that cannot simply have their own. Every other game gets the public
+     * release it was built with ([engineVersionFor]).
+     *
+     * 6000.0.50f1-uum-100966-branch1 is the game up to its 6000.0.61f1 update:
+     * a private Unity build, made for an audio fix (UUM-100966), that is on
+     * none of Unity's servers. Stock 6000.0.50f1 is not a substitute: it has
+     * UUM-107650, an Animator disabled and re-enabled from script writing
+     * only its default pose until it is rebound, which on this game leaves
+     * paid bellway toll machines standing, opened gates shut and sand worms
+     * frozen. 6000.0.52f1 is the first 6000.0 release with the fix
+     * (UUM-109250), carries no serialization or IL2CPP changes, and its
+     * il2cpp.dll is byte-identical to 6000.0.50f1's. See
+     * tools/depot-to-apk/README.md.
+     *
+     * A game's own version is not always one an older engine can stand in
+     * for: from 6000.0.61f1 the game's UnityEngine.UI calls
+     * RectTransform.sendChildDimensionsChange, which earlier engine
+     * assemblies do not have, and il2cpp refuses to convert it against them.
+     */
+    internal val ENGINE_FOR_GAME = mapOf(
+        "6000.0.50f1-uum-100966-branch1" to "6000.0.52f1",
+    )
+
+    /** A public release's version: 6000.0.61f1, without any branch suffix. */
+    private val PUBLIC_VERSION = Regex("""^\d+\.\d+\.\d+[abfp]\d+""")
+
+    /**
+     * Which engine builds a game made with Unity [gameVersion]: the one
+     * [ENGINE_FOR_GAME] names, otherwise the game's own. A branch build's
+     * suffix is dropped, since only public releases can be fetched.
+     */
+    fun engineVersionFor(gameVersion: String): String =
+        ENGINE_FOR_GAME[gameVersion] ?: PUBLIC_VERSION.find(gameVersion)?.value ?: gameVersion
+
+    /**
+     * Which Unity version the game in [depot] was built with, from the header
+     * of its globalgamemanagers, or null when that cannot be read.
+     */
+    fun gameVersion(depot: File): String? {
+        val ggm = PlayerImage.depotData(depot)?.let { File(it, "globalgamemanagers") } ?: return null
+        return runCatching {
+            ggm.inputStream().use { input ->
+                val header = ByteArray(128)
+                var n = 0
+                while (n < header.size) {
+                    val r = input.read(header, n, header.size - n)
+                    if (r <= 0) break
+                    n += r
+                }
+                serializedFileVersion(header.copyOf(n))
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * The Unity version in a serialized file's header.
+     *
+     * The format version is the big-endian int at 8. From 22 the header grew
+     * 64-bit sizes and the version string starts at 48; before that it starts
+     * at 20. Either way it is NUL-terminated ASCII.
+     */
+    internal fun serializedFileVersion(header: ByteArray): String? {
+        if (header.size < 12) return null
+        val format = java.nio.ByteBuffer.wrap(header, 8, 4).order(java.nio.ByteOrder.BIG_ENDIAN).int
+        val start = if (format >= 22) 48 else 20
+        if (format !in 9..100 || header.size <= start) return null
+        val end = (start until header.size).firstOrNull { header[it].toInt() == 0 } ?: return null
+        return String(header, start, end - start, Charsets.US_ASCII)
+            .takeIf { PUBLIC_VERSION.containsMatchIn(it) }
+    }
+
+    /**
+     * The engine for the game in [depot], or null when its version cannot be
+     * read. Cheap enough for the main thread: one directory search and 128
+     * bytes of one file.
+     */
+    fun engineVersionFor(depot: File): String? = gameVersion(depot)?.let(::engineVersionFor)
+
+    /**
+     * Which engine the build installed on this device is made with, for
+     * [BuildInstallation.signature] -- answered without the network, so a
+     * pinned engine is named by its id and any other by its version alone.
+     * Read from the game's files when they are there, and from what was last
+     * fetched when they are not.
+     */
+    fun buildKey(context: android.content.Context): String {
+        val version = DepotLocation.resolve(context)?.let(::engineVersionFor)
+            ?: stampedVersion(rootFor(context))
+            ?: return "unknown"
+        return PINNED[version]?.id ?: version
+    }
+
+    /**
+     * The engine called [version]: the pinned one, or else Unity's published
+     * release of that name, which takes the network.
+     */
+    fun resolve(version: String): Engine = PINNED[version] ?: released(version)
+
+    private const val RELEASES = "https://services.api.unity.com/unity/editor/release/v1/releases"
+
+    private fun released(version: String): Engine {
+        val doc = open("$RELEASES?version=$version").use { it.readBytes().toString(Charsets.UTF_8) }
+        val results = org.json.JSONObject(doc).optJSONArray("results")
+        val release = (0 until (results?.length() ?: 0)).map { results!!.getJSONObject(it) }
+            .firstOrNull { it.optString("version") == version }
+            ?: throw java.io.IOException("Unity $version, which this game was built with, is not in Unity's release list")
+        val changeset = release.optString("shortRevision")
+        if (!Regex("[0-9a-f]{12}").matches(changeset)) {
+            throw java.io.IOException("Unity $version: the release list gives no changeset")
+        }
+        val downloads = release.optJSONArray("downloads")
+        val module = (0 until (downloads?.length() ?: 0))
+            .flatMap { d ->
+                val modules = downloads!!.getJSONObject(d).optJSONArray("modules")
+                (0 until (modules?.length() ?: 0)).map { modules!!.getJSONObject(it) }
+            }
+            .firstOrNull { it.optString("id") == "android" && it.optString("url").endsWith(".pkg") }
+            ?: throw java.io.IOException("Unity $version publishes no Android module this app can unpack (a macOS .pkg)")
+        val integrity = module.optString("integrity")
+        val md5 = integrity.takeIf { it.startsWith("md5-") }
+            ?.let { android.util.Base64.decode(it.removePrefix("md5-"), android.util.Base64.DEFAULT) }
+            ?.joinToString("") { "%02x".format(it) }
+            ?: throw java.io.IOException("Unity $version: the Android module has no MD5 to check it against")
+        val bytes = module.optJSONObject("downloadSize")?.optLong("value") ?: 0L
+        if (bytes <= 0) throw java.io.IOException("Unity $version: the Android module has no size")
+        LauncherLog.log("unity: $version is not pinned; using Unity's published release $changeset")
+        return Engine(version, changeset, md5, bytes)
+    }
 
     /**
      * Roughly how much of the editor archive gets read before everything
@@ -72,11 +235,6 @@ object UnityFetcher {
      * not when this number is reached.
      */
     private const val EDITOR_APPROX_BYTES = 640L * 1024 * 1024
-
-    // Unity's own value, published per artifact through its releases API. For
-    // this version the Android module is offered only as a macOS .pkg.
-    private const val ANDROID_PKG_MD5 = "cf56c6b46324f8e95f14063b4c5cfea8"
-    private const val ANDROID_PKG_BYTES = 673_854_911L
 
     /** Everything lands under here, and is skipped if already present. */
     fun rootFor(context: android.content.Context): File =
@@ -90,12 +248,12 @@ object UnityFetcher {
     )
 
     /**
-     * True once every piece of the engine is on disk, and they are this app's
-     * [ENGINE]. The Input System is not one of them: its version follows the
+     * True once every piece of the engine is on disk, and they are Unity
+     * [version]. The Input System is not one of them: its version follows the
      * game rather than the engine, see [ensureInputSystem].
      */
-    fun isPresent(root: File): Boolean =
-        isCurrent(root) &&
+    fun isPresent(root: File, version: String): Boolean =
+        isCurrent(root, version) &&
             File(root, "editor/Editor/Data/il2cpp/build/deploy/il2cpp.dll").isFile &&
             engineLibsIn(File(root, "android")) != null
 
@@ -103,31 +261,34 @@ object UnityFetcher {
      * Which engine the downloads under [root] belong to.
      *
      * The pieces are found by path, and the paths are the same in every
-     * version, so without this an app update that moves to another engine
-     * finds the old one on disk, calls it present, and builds the game against
-     * it -- or worse, pairs the new engine's libraries with code compiled for
-     * the old one. Nothing downloaded before this existed carries one, which
-     * is the right answer for all of it: it is 6000.0.50f1.
+     * version, so without this a game or app update that moves to another
+     * engine finds the old one on disk, calls it present, and builds the game
+     * against it -- or worse, pairs the new engine's libraries with code
+     * compiled for the old one. Nothing downloaded before this existed
+     * carries one, which is the right answer for all of it: it is 6000.0.50f1.
      */
     private fun engineStamp(root: File) = File(root, "engine")
 
-    /** Whether everything under [root] was fetched for this app's [ENGINE]. */
-    fun isCurrent(root: File): Boolean = stampedEngine(root) == ENGINE
+    /** Whether everything under [root] was fetched for Unity [version]. */
+    fun isCurrent(root: File, version: String): Boolean = stampedVersion(root) == version
 
     /** What [root] was last stamped with, or null when it never was. */
     fun stampedEngine(root: File): String? =
-        runCatching { engineStamp(root).readText().trim() }.getOrNull()
+        runCatching { engineStamp(root).readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() }
+
+    /** The version part of [stampedEngine]. */
+    fun stampedVersion(root: File): String? = stampedEngine(root)?.substringBefore(" (")
 
     /**
-     * Claims [root] for this app's [ENGINE].
+     * Claims [root] for [engine].
      *
      * Only once nothing from another engine is left in it (see
      * [BuildReset.clearEngine]), and before the first piece is fetched: every
      * piece fetched after that was checked against this engine's digests, so
      * an interrupted download resumes instead of starting over.
      */
-    fun markCurrent(root: File) {
-        BuildInstallation.writeAtomic(engineStamp(root), ENGINE)
+    fun markCurrent(root: File, engine: Engine) {
+        BuildInstallation.writeAtomic(engineStamp(root), engine.id)
     }
 
     /**
@@ -154,7 +315,7 @@ object UnityFetcher {
      * already extracted, so an interrupted first run is resumed by running it
      * again rather than starting over.
      */
-    fun fetch(root: File): Flow<Progress> = channelFlow {
+    fun fetch(root: File, engine: Engine): Flow<Progress> = channelFlow {
         root.mkdirs()
 
         // Progress arrives on whatever thread is reading the socket, which is
@@ -168,13 +329,13 @@ object UnityFetcher {
         val editor = File(root, "editor")
         if (!File(editor, "Editor/Data/il2cpp/build/deploy/il2cpp.dll").isFile) {
             send(Progress("Unity IL2CPP toolchain", 0f, "connecting"))
-            fetchEditor(editor) { done, total -> report("Unity IL2CPP toolchain", done, total) }
+            fetchEditor(editor, engine) { done, total -> report("Unity IL2CPP toolchain", done, total) }
         }
 
         val android = File(root, "android")
         if (engineLibsIn(android) == null) {
             send(Progress("Unity Android engine", 0f, "connecting"))
-            fetchAndroidModule(android) { done, total -> report("Unity Android engine", done, total) }
+            fetchAndroidModule(android, engine) { done, total -> report("Unity Android engine", done, total) }
         }
 
         // The engine has to end up somewhere the game can load it from, and
@@ -280,11 +441,11 @@ object UnityFetcher {
 
     // ── the editor archive ─────────────────────────────────────────────────
 
-    private suspend fun fetchEditor(dest: File, onProgress: (Long, Long) -> Unit) {
+    private suspend fun fetchEditor(dest: File, engine: Engine, onProgress: (Long, Long) -> Unit) {
         val tmp = File(dest.parentFile, "editor.part")
         tmp.deleteRecursively()
 
-        open("$DL/LinuxEditorInstaller/Unity-$UNITY_VERSION.tar.xz").use { raw ->
+        open("${engine.downloads}/LinuxEditorInstaller/Unity-${engine.version}.tar.xz").use { raw ->
             val counted = CountingInputStream(raw, EDITOR_APPROX_BYTES, onProgress)
             // Stopping early means closing the stream part-way through, so the
             // decoders are cut off mid-archive and say so. That is the
@@ -295,12 +456,16 @@ object UnityFetcher {
             }.exceptionOrNull()?.let { if (it is Enough) Unit else throw it }
         }
 
-        for ((path, want) in EDITOR_REQUIRED) {
+        if (engine.editorSha256 == null) {
+            LauncherLog.log("unity: ${engine.version}'s editor files are not pinned; trusting HTTPS from Unity")
+        }
+        for (path in EDITOR_REQUIRED) {
             val f = File(tmp, path)
             if (!f.isFile) {
                 tmp.deleteRecursively()
                 throw java.io.IOException("$path is missing from the editor archive")
             }
+            val want = engine.editorSha256?.get(path) ?: continue
             val got = sha256(f)
             if (got != want) {
                 tmp.deleteRecursively()
@@ -356,12 +521,12 @@ object UnityFetcher {
      * pinning the bytes they arrived in: it survives Unity repacking the
      * archive, and it checks the thing that actually runs. Unity publishes a
      * digest only for the archive as a whole, which is of no use when most of
-     * it is never fetched.
+     * it is never fetched. The digests are per engine, in [Engine.editorSha256].
      */
-    private val EDITOR_REQUIRED = mapOf(
-        "Editor/Data/il2cpp/build/deploy/il2cpp.dll" to IL2CPP_DLL_SHA256,
-        "Editor/Data/il2cpp/libil2cpp/il2cpp-config.h" to IL2CPP_CONFIG_SHA256,
-        "Editor/Data/MonoBleedingEdge/lib/mono/unityaot-linux/mscorlib.dll" to MSCORLIB_SHA256,
+    private val EDITOR_REQUIRED = listOf(
+        "Editor/Data/il2cpp/build/deploy/il2cpp.dll",
+        "Editor/Data/il2cpp/libil2cpp/il2cpp-config.h",
+        "Editor/Data/MonoBleedingEdge/lib/mono/unityaot-linux/mscorlib.dll",
     )
 
     // ── Unity packages ─────────────────────────────────────────────────────
@@ -537,29 +702,30 @@ object UnityFetcher {
 
     // ── the Android module ─────────────────────────────────────────────────
     //
-    // Published for this version only as a macOS .pkg, which is a xar archive
-    // wrapping a gzipped cpio payload. Neither layer needs a native tool: the
+    // Published for the pinned versions only as a macOS .pkg, which is a xar
+    // archive wrapping a gzipped cpio payload; [released] accepts nothing else.
+    // Neither layer needs a native tool: the
     // xar header is fixed-size and its table of contents is deflate-compressed
     // XML, and commons-compress reads the rest.
 
-    private suspend fun fetchAndroidModule(dest: File, onProgress: (Long, Long) -> Unit) {
+    private suspend fun fetchAndroidModule(dest: File, engine: Engine, onProgress: (Long, Long) -> Unit) {
         val pkg = File(dest.parentFile, "android-support.pkg")
-        if (pkg.length() != ANDROID_PKG_BYTES) {
+        if (pkg.length() != engine.androidPkgBytes) {
             pkg.parentFile?.mkdirs()
             val part = File(dest.parentFile, "android-support.part")
             val digest = MessageDigest.getInstance("MD5")
-            open("$DL/MacEditorTargetInstaller/UnitySetup-Android-Support-for-Editor-$UNITY_VERSION.pkg")
+            open("${engine.downloads}/MacEditorTargetInstaller/UnitySetup-Android-Support-for-Editor-${engine.version}.pkg")
                 .use { raw ->
-                    val counted = CountingInputStream(raw, ANDROID_PKG_BYTES, onProgress)
+                    val counted = CountingInputStream(raw, engine.androidPkgBytes, onProgress)
                     DigestInputStream(counted, digest).use { input ->
                         part.outputStream().use { out -> input.copyTo(out, 1 shl 20) }
                     }
                 }
             val got = digest.digest().joinToString("") { "%02x".format(it) }
-            if (got != ANDROID_PKG_MD5) {
+            if (got != engine.androidPkgMd5) {
                 part.delete()
                 throw java.io.IOException(
-                    "Android module: expected md5 $ANDROID_PKG_MD5 but got $got")
+                    "Android module: expected md5 ${engine.androidPkgMd5} but got $got")
             }
             part.renameTo(pkg)
         }
