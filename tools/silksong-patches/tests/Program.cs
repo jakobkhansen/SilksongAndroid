@@ -21,7 +21,10 @@ static class Program
         Pinch();
         DragAndFling();
         ZoomSlider();
-        Console.WriteLine("Dual-screen layout, HUD routing and gestures: " + assertions + " assertions passed");
+        GamepadLegacyLatch();
+        GamepadEventLatch();
+        GamepadSlotResolution();
+        Console.WriteLine("Dual-screen layout, HUD routing, gestures and gamepad latch: " + assertions + " assertions passed");
     }
 
     static void Assert(bool condition, string message)
@@ -523,6 +526,165 @@ static class Program
             "A press below the track grabbed the slider");
         Throws<ArgumentOutOfRangeException>(() => new DsZoomSlider(slider.Track, 1f, max));
         Throws<ArgumentOutOfRangeException>(() => new DsZoomSlider(slider.Track, min, 1f));
+    }
+
+    static void GamepadLegacyLatch()
+    {
+        var latch = new TapLatch.LegacyButtonLatch();
+        latch.Init(false);
+        TapLatch.RescueKind rescued;
+
+        // Normal press, hold, and release: 0-frame lag and no synthetic rescue.
+        Assert(!latch.Sample(1, false, false, false, false, out rescued) && rescued == TapLatch.RescueKind.None,
+            "Idle button reported pressed");
+        Assert(latch.Sample(2, true, true, false, false, out rescued) && rescued == TapLatch.RescueKind.None,
+            "Normal press was delayed");
+        Assert(latch.Sample(3, true, false, false, false, out rescued) && rescued == TapLatch.RescueKind.None,
+            "Held button dropped early");
+        Assert(!latch.Sample(4, false, false, true, false, out rescued) && rescued == TapLatch.RescueKind.None,
+            "Normal release was delayed");
+
+        // Reproduce the AYN Thor 120 fps trace (frames 54895..54975): Jump held,
+        // physically released for 7 frames (59 ms) while AndroidGamepad stays
+        // stuck high under stick MotionEvents, then pressed for 30 frames.
+        latch.Init(false);
+        for (int f = 100; f < 142; f++)
+            Assert(latch.Sample(f, true, f == 100, false, false, out rescued), "First jump hold broke");
+        for (int f = 142; f < 149; f++)
+            Assert(!latch.Sample(f, false, false, f == 142, false, out rescued),
+                "Release gap failed to override a stalled AndroidGamepad bit");
+        for (int f = 149; f < 179; f++)
+            Assert(latch.Sample(f, true, f == 149, false, false, out rescued), "Second jump was swallowed");
+        Assert(!latch.Sample(179, false, false, true, false, out rescued), "Second jump release lagged");
+
+        // Sub-frame tap from rest: pressed for one frame, never double-fires.
+        Assert(latch.Sample(200, false, true, true, false, out rescued) && rescued == TapLatch.RescueKind.Tap,
+            "Sub-frame tap was lost");
+        Assert(!latch.Sample(201, false, false, false, false, out rescued) && rescued == TapLatch.RescueKind.None,
+            "Sub-frame tap double-fired on the next frame");
+        Assert(!latch.Sample(202, false, false, false, false, out rescued),
+            "Sub-frame tap left state behind");
+
+        // Back-to-back sub-frame tap on frame 210 followed immediately by a new
+        // press on frame 211: must insert a 1-frame release gap instead of
+        // merging both taps into one continuous hold.
+        Assert(latch.Sample(210, false, true, true, false, out rescued) && rescued == TapLatch.RescueKind.Tap,
+            "First back-to-back tap was lost");
+        Assert(!latch.Sample(211, true, true, false, false, out rescued) && rescued == TapLatch.RescueKind.Repress,
+            "Immediate second press did not get a release edge");
+        // Multiple Dynamic updates within frame 211 must not consume PendingPress early.
+        Assert(!latch.Sample(211, true, true, false, false, out rescued) && latch.PendingPress,
+            "A second Dynamic update in the same frame advanced the state machine twice");
+        Assert(latch.Sample(212, true, false, false, false, out rescued),
+            "Deferred re-press did not fire on the next frame");
+        Assert(!latch.Sample(213, false, false, true, false, out rescued),
+            "Hold after deferred re-press did not release cleanly");
+
+        // Same-frame release + re-press while held, even when the second tap
+        // already ends during the very next frame: true -> false -> true -> false.
+        Assert(latch.Sample(300, true, true, false, false, out rescued), "Initial press missing");
+        Assert(!latch.Sample(301, true, true, true, false, out rescued) && rescued == TapLatch.RescueKind.Repress,
+            "Same-frame release+repress did not show a release frame");
+        Assert(latch.Sample(302, false, false, true, false, out rescued),
+            "Short second tap after a same-frame re-press was swallowed");
+        Assert(!latch.Sample(303, false, false, false, false, out rescued),
+            "Short second tap stayed stuck after its 1-frame press");
+
+        // Long hitch / activity suspend flush clears stale PendingPress.
+        Assert(latch.Sample(400, true, true, false, false, out rescued), "Pre-hitch press missing");
+        Assert(!latch.Sample(401, true, true, true, false, out rescued) && latch.PendingPress,
+            "Pre-hitch PendingPress not armed");
+        Assert(!latch.Sample(402, false, false, false, true, out rescued) && !latch.PendingPress,
+            "Flush after suspend fired a stale PendingPress");
+    }
+
+    static void GamepadEventLatch()
+    {
+        var latch = new TapLatch.EventButtonLatch();
+        latch.Init(false);
+        bool value;
+        TapLatch.RescueKind rescued;
+
+        // Sub-frame tap from rest: down + up in one frame -> forced true for 1 frame.
+        Assert(!latch.BeginFrame(out value), "Idle BeginFrame requested a restore");
+        latch.OnEvent(true);
+        latch.OnEvent(false);
+        Assert(latch.EndUpdate(out value, out rescued) && value && rescued == TapLatch.RescueKind.Tap,
+            "Event latch lost a sub-frame tap");
+        Assert(latch.BeginFrame(out value) && !value,
+            "Event latch did not restore physical released state after tap");
+        Assert(!latch.EndUpdate(out value, out rescued),
+            "Quiet frame after tap triggered another force");
+
+        // Regression test for the post-Forced AtStart bug:
+        //   Frame N-1: held (true)
+        //   Frame N:   up + down (forces false for Frame N)
+        //   Frame N+1: up arrives (second tap was <1 frame) -> must force true,
+        //              NOT skip because AtStart was overwritten with Physical!
+        latch.Init(true);
+        Assert(!latch.BeginFrame(out _), "Held BeginFrame requested a restore");
+        latch.OnEvent(false);
+        latch.OnEvent(true);
+        Assert(latch.EndUpdate(out value, out rescued) && !value && rescued == TapLatch.RescueKind.Repress,
+            "Event latch did not force a release frame on quick re-press");
+
+        // Frame N+1: restore Physical (true), then receive the short second tap's UP.
+        Assert(latch.BeginFrame(out value) && value && !latch.AtStart,
+            "BeginFrame forgot that the game saw false on the forced release frame");
+        latch.OnEvent(false);
+        Assert(latch.EndUpdate(out value, out rescued) && value && rescued == TapLatch.RescueKind.Tap,
+            "Event latch swallowed a short second tap after a forced release");
+
+        // Frame N+2: restore Physical (false) and stay quiet.
+        Assert(latch.BeginFrame(out value) && !value && latch.AtStart,
+            "Event latch did not restore false after rescuing the short second tap");
+        Assert(!latch.EndUpdate(out _, out _), "Quiet frame after short second tap forced again");
+    }
+
+    static void GamepadSlotResolution()
+    {
+        Assert(TapLatch.AndroidButtonOffsets.SequenceEqual(new[] { 0, 1, 2, 3, 4, 5, 8, 9, 10, 11 }),
+            "Android button offsets drifted from libunity.so's s_GenricKeyMapping");
+
+        var keys = new KeyCode[4];
+
+        // Single handheld controller: unambiguous KeyCode.JoystickButton0 even
+        // before Android lazily populates GetJoystickNames() or beside a virtual mouse.
+        TapLatch.ResolveLegacyBaseKeys(new[] { "Odin Controller" }, Array.Empty<string>(), keys);
+        Assert(keys[0] == KeyCode.JoystickButton0, "Single controller did not bind JoystickButton0 at boot");
+        TapLatch.ResolveLegacyBaseKeys(
+            new[] { "Odin Controller" },
+            new[] { "ODIN Station Virtual Mouse", "Odin Controller" },
+            keys);
+        Assert(keys[0] == KeyCode.JoystickButton0, "Virtual mouse entry disturbed single-pad binding");
+
+        // Docked handheld: built-in pad idle (not in GetJoystickNames() yet) +
+        // active Bluetooth Xbox pad -> zero cross-talk onto the idle pad.
+        TapLatch.ResolveLegacyBaseKeys(
+            new[] { "Odin Controller", "Xbox Wireless Controller" },
+            new[] { "Xbox Wireless Controller" },
+            keys);
+        Assert(keys[0] == KeyCode.None && keys[1] == KeyCode.Joystick1Button0,
+            "Docked Bluetooth controller leaked onto idle built-in pad");
+
+        // Built-in pad wakes up on slot 2 -> dedicated per-device slots.
+        TapLatch.ResolveLegacyBaseKeys(
+            new[] { "Odin Controller", "Xbox Wireless Controller" },
+            new[] { "Xbox Wireless Controller", "Odin Controller" },
+            keys);
+        Assert(keys[0] == KeyCode.Joystick2Button0 && keys[1] == KeyCode.Joystick1Button0,
+            "Woken built-in pad did not claim its own joystick slot");
+
+        // Two identically named Bluetooth controllers with gaps in GetJoystickNames().
+        TapLatch.ResolveLegacyBaseKeys(
+            new[] { "Wireless Controller", "Wireless Controller" },
+            new[] { "", "Wireless Controller", "ODIN Station Virtual Mouse", "Wireless Controller" },
+            keys);
+        Assert(keys[0] == KeyCode.Joystick2Button0 && keys[1] == KeyCode.Joystick4Button0,
+            "Identically named controllers collided on the same joystick slot");
+
+        Throws<ArgumentNullException>(() => TapLatch.ResolveLegacyBaseKeys(null, null, keys));
+        Throws<ArgumentException>(() => TapLatch.ResolveLegacyBaseKeys(new[] { "A", "B" }, null, new KeyCode[1]));
     }
 }
 

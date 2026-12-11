@@ -74,7 +74,7 @@ Android SDK and a JDK, but not a game depot or a running Unity player.
 | `TrapProbe` | live on-device diagnosis for stuck props; off unless asked for |
 | `AndroidRumble` | vibration: the game mixes it, Android never played it |
 | `GamepadCommandAlias` | pause and inventory on PlayStation/Xbox pads, whose middle buttons the game never bound |
-| `TapLatch` | a gamepad tap or quick re-press shorter than a frame is held for one frame instead of lost |
+| `TapLatch` | zero-stall Android gamepad button reads (bypassing `AndroidGamepad` release stalls under stick motion) plus 1-frame preservation for sub-frame taps and re-presses |
 | `InputProbe` | live on-device diagnosis for dropped inputs; off unless asked for |
 | `ShaderWarmup` | prewarm shader variants to cut first-encounter hitches |
 | `InventoryTouchInput` | touch control for the game's own inventory |

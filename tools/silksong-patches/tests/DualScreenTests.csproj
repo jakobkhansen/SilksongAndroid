@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Program.cs" />
+    <Compile Include="..\src\TapLatch.cs" Link="TapLatch.cs" />
     <Compile Include="..\src\dualscreen\DsInput.cs" Link="DsInput.cs" />
     <Compile Include="..\src\dualscreen\DsTouch.cs" Link="DsTouch.cs" />
     <Compile Include="..\src\dualscreen\DsLayout.cs" Link="DsLayout.cs" />
