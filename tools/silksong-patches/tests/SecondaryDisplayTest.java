@@ -54,6 +54,27 @@ public final class SecondaryDisplayTest
         System.out.println("Secondary display touch buffer: " + assertions + " assertions passed");
 
         checkInputForwarding();
+        checkControllerRepeats();
+    }
+
+    // Values as android.view.KeyEvent and InputDevice define them; the stub
+    // jar's constants are compile-time, so these are what the shell sees.
+    private static void checkControllerRepeats()
+    {
+        int before = assertions;
+        final int down = 0, up = 1;
+        final int gamepad = 0x00000401 | 0x00000101; // SOURCE_GAMEPAD | SOURCE_KEYBOARD, as the Thor's pad reports
+        final int keyboard = 0x00000101;
+        final int buttonA = 96, buttonR2 = 105, keyA = 29, dpadUp = 19;
+
+        check(PlayerActivity.isControllerRepeat(down, 1, gamepad, buttonA), "A controller repeat must be dropped");
+        check(PlayerActivity.isControllerRepeat(down, 7, keyboard, buttonR2),
+            "A gamepad button's repeat must be dropped whatever source it claims");
+        check(PlayerActivity.isControllerRepeat(down, 3, gamepad, dpadUp), "A pad's d-pad repeat must be dropped");
+        check(!PlayerActivity.isControllerRepeat(down, 0, gamepad, buttonA), "The press itself must reach the game");
+        check(!PlayerActivity.isControllerRepeat(up, 0, gamepad, buttonA), "The release must reach the game");
+        check(!PlayerActivity.isControllerRepeat(down, 4, keyboard, keyA), "A keyboard's repeats must be kept");
+        System.out.println("Controller key repeats: " + (assertions - before) + " assertions passed");
     }
 
     // Records which callback each Window.Callback method reached. Only the
