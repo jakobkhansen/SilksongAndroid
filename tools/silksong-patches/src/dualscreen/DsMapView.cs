@@ -38,6 +38,7 @@
 
 #if UNITY_ANDROID && !UNITY_EDITOR
 using System;
+using System.Reflection;
 using UnityEngine;
 using GlobalEnums;
 // Team Cherry ship a forked TextMeshPro under the namespace TMProOld, so the
@@ -77,6 +78,7 @@ public class DsMapView
     float _nextSweep;
     float _settleUntil;
     bool _forceAssert;
+    bool _sweepDue;
     bool _contentDark;
     bool _backedOff;
     bool _contentOk;
@@ -621,12 +623,13 @@ public class DsMapView
         // EnableUnlockedAreas is the only thing that knows how to read all of
         // it. This goes through the ordinary guarded path -- it stands down
         // while the game has a map up, it is rate-limited, and it backs off
-        // where there is nothing to enable -- so at this cadence it costs
-        // nothing measurable and cannot fight the main screen.
+        // where there is nothing to enable -- so it cannot fight the main
+        // screen. On the full map it is the light check in SweepForNewAreas
+        // rather than a full refresh; see below.
         if (Time.unscaledTime >= _nextSweep)
         {
             _nextSweep = Time.unscaledTime + DsConfig.Int("map_sweep_ms", 2000) / 1000f;
-            _forceAssert = true;
+            _sweepDue = true;
         }
 
         // Housekeeping, on its own slow tick: keep the compass on Hornet.
@@ -637,7 +640,7 @@ public class DsMapView
             catch (Exception e) { Debug.LogWarning("[DsMap] compass: " + e.Message); }
         }
 
-        if (!_contentDark && !_forceAssert) return;
+        if (!_contentDark && !_forceAssert && !_sweepDue) return;
         if (Time.unscaledTime < _nextAssert) return;
 
         // The player pressed L1. Stand down.
@@ -659,6 +662,26 @@ public class DsMapView
         if (GameMapShowing) return;
 
         _nextAssert = Time.unscaledTime + DsConfig.Int("map_assert_ms", 100) / 1000f;
+
+        // The full map's periodic sweep, when nothing else asked for a refresh,
+        // only has to answer "has a zone been unlocked since?" -- and the full
+        // refresh below is a very expensive way to ask. It starts with
+        // TryOpenQuickMap, which switches off every zone but the current one,
+        // and WorldMap then switches them all back on: every unlocked zone of
+        // Pharloom toggled off and on, then every visible room measured. On the
+        // device that cost 10-15 ms each time, a dropped frame every two seconds
+        // at 60 fps and a visible hitch at 120 (the FPS counter's 118-119).
+        //
+        // The area map needs none of this -- the current zone is already the
+        // only one active, so its sweep changes nothing and costs nothing.
+        bool sweepOnly = _sweepDue && !_forceAssert && !_contentDark;
+        _sweepDue = false;
+        if (sweepOnly && Mode == Frame.World && _worldAreas > 0 && DsConfig.Bool("map_light_sweep", true))
+        {
+            if (SweepForNewAreas()) _forceAssert = true;
+            else return;
+        }
+
         _forceAssert = false;
 
         try
@@ -889,6 +912,59 @@ public class DsMapView
             count++;
         }
         return count;
+    }
+
+    static MethodInfo s_enableUnlocked;
+    static bool s_enableUnlockedLooked;
+    static readonly object[] s_allZones = { null };
+
+    /// <summary>
+    /// The full map's periodic sweep: switch on any zone unlocked since the
+    /// last refresh, and say whether there was one.
+    ///
+    /// GameMap.EnableUnlockedAreas(null) is the part of WorldMap that decides
+    /// what is unlocked, and on its own it is cheap: a SetActive per zone
+    /// parent, which does nothing to a zone that is already on. The rest of
+    /// WorldMap -- markers, the scroll bounds over every visible room -- and
+    /// our own measurement only need redoing when the set actually changed,
+    /// so a change returns true and the caller does the full refresh.
+    ///
+    /// It is private, hence the reflection. Anything going wrong also returns
+    /// true: the full refresh is always correct, only slower.
+    /// </summary>
+    bool SweepForNewAreas()
+    {
+        if (!s_enableUnlockedLooked)
+        {
+            s_enableUnlockedLooked = true;
+            s_enableUnlocked = typeof(GameMap).GetMethod("EnableUnlockedAreas",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            if (s_enableUnlocked == null)
+                Debug.LogWarning("[DsMap] GameMap.EnableUnlockedAreas not found; the full map refreshes the slow way");
+        }
+        if (s_enableUnlocked == null) return true;
+
+        // Like the full refresh, it ends by switching the game's own display
+        // quads on, on the MAIN screen. See EnsureContent's finally.
+        bool wasShowing = GameMapShowing;
+        try
+        {
+            s_enableUnlocked.Invoke(_map, s_allZones);
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("[DsMap] full-map sweep: " + (e.InnerException ?? e).Message);
+            return true;
+        }
+        finally
+        {
+            CameraRenderToMesh.SetActive(CameraRenderToMesh.ActiveSources.GameMap, wasShowing);
+        }
+
+        int now = CountActiveAreas();
+        if (now == _worldAreas) return false;
+        Debug.Log("[DsMap] full map: " + _worldAreas + " -> " + now + " zones; refreshing");
+        return true;
     }
 
     /// <summary>
