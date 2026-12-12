@@ -104,7 +104,25 @@ final class DirectPresent implements Choreographer.FrameCallback
             return null;
         }
         Log.i(TAG, "on");
+        FrameDeadline.enable(activity);
         return new DirectPresent();
+    }
+
+    // On Android 13+ the per-refresh callback is a vsync callback, which also
+    // carries the system's deadline for the frame -- see FrameDeadline. Typed
+    // Object so that nothing on older versions has to resolve the class.
+    private final Object vsync = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ? new Vsync() : null;
+
+    private final class Vsync implements Choreographer.VsyncCallback
+    {
+        @Override public void onVsync(Choreographer.FrameData data)
+        {
+            if (!running) return;
+            long frameTime = data.getFrameTimeNanos();
+            FrameDeadline.onVsync(frameTime, data.getPreferredFrameTimeline().getDeadlineNanos());
+            stamp(frameTime);
+            Choreographer.getInstance().postVsyncCallback(this);
+        }
     }
 
     // Both on the main thread. The worker's queue keeps the add and remove of
@@ -114,14 +132,20 @@ final class DirectPresent implements Choreographer.FrameCallback
         if (running) return;
         running = true;
         rescanner.run();
-        worker.post(() -> Choreographer.getInstance().postFrameCallback(this));
+        worker.post(() -> {
+            if (vsync != null) Choreographer.getInstance().postVsyncCallback((Choreographer.VsyncCallback) vsync);
+            else Choreographer.getInstance().postFrameCallback(this);
+        });
     }
 
     void onPause()
     {
         running = false;
         main.removeCallbacks(rescanner);
-        worker.post(() -> Choreographer.getInstance().removeFrameCallback(this));
+        worker.post(() -> {
+            if (vsync != null) Choreographer.getInstance().removeVsyncCallback((Choreographer.VsyncCallback) vsync);
+            else Choreographer.getInstance().removeFrameCallback(this);
+        });
         views.clear();
         targets = new Surface[0];
     }
@@ -130,9 +154,14 @@ final class DirectPresent implements Choreographer.FrameCallback
     @Override public void doFrame(long frameTimeNanos)
     {
         if (!running) return;
+        stamp(frameTimeNanos);
+        Choreographer.getInstance().postFrameCallback(this);
+    }
+
+    private void stamp(long frameTimeNanos)
+    {
         for (Surface surface : targets)
             if (surface.isValid()) nativeStamp(surface, frameTimeNanos);
-        Choreographer.getInstance().postFrameCallback(this);
     }
 
     private void rescan()

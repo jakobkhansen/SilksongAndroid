@@ -55,6 +55,29 @@ public final class SecondaryDisplayTest
 
         checkInputForwarding();
         checkControllerRepeats();
+        checkFrameDeadline();
+    }
+
+    // Windows as Choreographer reports them on the AYN Thor: the app's share
+    // of the frame pipeline, 16.67 ms at 60 Hz and 13.67 ms at 120 Hz.
+    private static void checkFrameDeadline()
+    {
+        int before = assertions;
+        final long ms = 1_000_000L;
+        final long p60 = 16_666_667L, p120 = 8_333_333L;
+        long margin = FrameDeadline.MARGIN_NS;
+
+        check(FrameDeadline.target(16_666_667L, p60, p60) == 16_666_667L - margin,
+            "60 fps on 60 Hz must aim at the next deadline");
+        check(FrameDeadline.target(13_666_667L, p120, p120) == 13_666_667L - margin,
+            "120 fps on 120 Hz must aim at the next deadline");
+        check(FrameDeadline.target(13_666_667L, p120, p60) == 13_666_667L + p120 - margin,
+            "60 fps on 120 Hz must get the extra refresh it spans");
+        check(FrameDeadline.target(13_666_667L, p120, 17_100_000L) == 13_666_667L + p120 - margin,
+            "A slightly long frame interval must still round to whole refreshes");
+        check(FrameDeadline.target(3 * ms, p120, p120) == FrameDeadline.MIN_TARGET_NS,
+            "The target must never drop below the floor");
+        System.out.println("Frame deadline: " + (assertions - before) + " assertions passed");
     }
 
     // Values as android.view.KeyEvent and InputDevice define them; the stub

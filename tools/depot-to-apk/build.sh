@@ -429,13 +429,14 @@ EOF
     cp -f "$SCRIPT_DIR/shell/PlayerActivity.java" "$sh/src/"
     cp -f "$SCRIPT_DIR/shell/SecondaryDisplay.java" "$sh/src/"
     cp -f "$SCRIPT_DIR/shell/DirectPresent.java" "$sh/src/"
+    cp -f "$SCRIPT_DIR/shell/FrameDeadline.java" "$sh/src/"
 
     local unity_classes="$VARIATION/Classes/classes.jar"
     local cp="$unity_classes:$android_jar"
     # fixed: never changes between rebuilds. changed: rebuilt every time.
     local fixed=() changed=()
     local srcs=("$sh/src/PlayerActivity.java" "$sh/src/GameActivity.java" "$sh/src/SecondaryDisplay.java"
-                "$sh/src/DirectPresent.java")
+                "$sh/src/DirectPresent.java" "$sh/src/FrameDeadline.java")
     if (( have_launcher )); then
         cp="$cp:$sh/aar/classes.jar"
         changed+=("$sh/aar/classes.jar")
