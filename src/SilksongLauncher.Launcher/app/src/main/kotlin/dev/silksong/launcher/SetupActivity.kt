@@ -43,10 +43,13 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.TextView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -120,6 +123,9 @@ class SetupActivity : Activity() {
     private lateinit var detail: TextView
     private lateinit var progress: ProgressBar
     private lateinit var primary: Button
+    private lateinit var textureOptions: LinearLayout
+    private lateinit var textureMode: Spinner
+    private lateinit var textureHint: TextView
     private lateinit var secondary: Button
     private lateinit var resetBuild: Button
     private lateinit var changeFolder: Button
@@ -357,6 +363,32 @@ class SetupActivity : Activity() {
             setLineSpacing(dp(4).toFloat(), 1f)
         }
         root.addView(detail)
+
+        textureOptions = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        textureOptions.addView(text("Texture conversion", 15f, Color.WHITE, bold = true))
+        textureHint = text("", 13f, Color.parseColor("#B5A9AC"))
+        textureMode = Spinner(this, Spinner.MODE_DROPDOWN).apply {
+            contentDescription = "Texture conversion"
+            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+            setPopupBackgroundResource(R.color.surface_control)
+            adapter = ArrayAdapter(context, R.layout.settings_spinner_item, TextureMode.entries.map { it.label })
+                .apply { setDropDownViewResource(R.layout.settings_spinner_dropdown_item) }
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>, view: View?, position: Int, id: Long) {
+                    if (!parent.isEnabled || textureOptions.visibility != View.VISIBLE) return
+                    val mode = TextureMode.entries[position]
+                    SettingsStore(this@SetupActivity).textureMode = mode
+                    textureHint.text = mode.description
+                }
+                override fun onNothingSelected(parent: AdapterView<*>) {}
+            }
+        }
+        textureOptions.addView(textureMode)
+        textureOptions.addView(textureHint)
+        root.addView(textureOptions)
 
         // Hidden until something is actually running: a bar sitting at zero
         // reads as broken.
@@ -653,6 +685,18 @@ class SetupActivity : Activity() {
                 tertiary.visibility = View.VISIBLE
             }
         }
+        val choosing = !built && (readyToPortGog || installerChosen || readyToPort || haveGame ||
+            copyPending || unpackPending || gogPartial || downloadInterrupted())
+        textureOptions.visibility = if (choosing) View.VISIBLE else View.GONE
+        if (choosing) {
+            val recorded = if (readyToPortGog || installerChosen || !haveGame) null else
+                runCatching { depotDir?.let(PlayerImage::depotData)?.let(TextureMode::recorded) }.getOrNull()
+            val mode = recorded ?: SettingsStore(this).textureMode
+            textureMode.isEnabled = recorded == null
+            textureMode.setSelection(mode.ordinal, false)
+            textureHint.text = if (recorded == null) mode.description else
+                "Already converted. Supply fresh game files to change the texture format."
+        }
         primary.isEnabled = true
         secondary.isEnabled = true
         updateReset(built)
@@ -663,8 +707,8 @@ class SetupActivity : Activity() {
         "Silksong will now be ported to Android, here on this device.\n\n" + first +
             "Some supporting tools are downloaded as part of this, so an internet " +
             "connection is needed while it runs.\n\n" +
-            "Expect 20-30 minutes on a Snapdragon 8 Gen 2, depending on your network " +
-            "speed. Keep the app open while it works."
+            "Allow 20-30 minutes on a Snapdragon 8 Gen 2, plus extra time for ASTC " +
+            "conversion. Keep the app open while it works."
 
     /**
      * Names the step that is now running, and how many there are.
@@ -691,6 +735,7 @@ class SetupActivity : Activity() {
         primary.visibility = if (running) View.GONE else View.VISIBLE
         secondary.visibility = if (running) View.GONE else View.VISIBLE
         if (running) tertiary.visibility = View.GONE
+        if (running) textureOptions.visibility = View.GONE
         updateReset()
         progress.visibility = if (running) View.VISIBLE else View.INVISIBLE
         stepLabel.visibility = if (running && stepNumber > 0) View.VISIBLE else View.GONE
@@ -1338,6 +1383,8 @@ class SetupActivity : Activity() {
      * honest about which part of the job is running.
      */
     private fun run(download: TokenStore.Credentials?, gog: Boolean = false) {
+        val requested = if (textureOptions.visibility == View.VISIBLE)
+            TextureMode.entries[textureMode.selectedItemPosition] else SettingsStore(this).textureMode
         val unity = UnityFetcher.rootFor(this)
         val tools = ToolchainFetcher.rootFor(this)
         val out = Il2cppConverter.rootFor(this)
@@ -1543,6 +1590,10 @@ class SetupActivity : Activity() {
                     throw java.io.IOException("the game's files are not on this device")
                 }
                 PlayerImage.wrongBuildProblem(depot)?.let { throw java.io.IOException(it) }
+                val textures = withContext(Dispatchers.IO) {
+                    PlayerImage.depotData(depot)?.let(TextureMode::recorded) ?: requested
+                }
+                LauncherLog.log("Texture conversion: ${textures.label}")
 
                 // Per build rather than with the engine: which release of the
                 // package is right is the game's to say, and a new version of
@@ -1589,15 +1640,16 @@ class SetupActivity : Activity() {
                 // what they would produce, which is every build where the
                 // conversion had nothing to do. Together they are a full
                 // re-copy of the depot's serialized data and a 55 MB zip.
-                if (PlayerImage.isCurrent(out, pkgDir, depot)) {
+                if (PlayerImage.isCurrent(out, pkgDir, depot, textures)) {
                     LauncherLog.log("player image is current; not rebuilding or repacking")
                 } else {
-                    PlayerImage.build(unity, depot, this@SetupActivity, out, assets, PlayerImage.contentRootFor(this@SetupActivity))
+                    PlayerImage.build(unity, depot, this@SetupActivity, out, assets,
+                        PlayerImage.contentRootFor(this@SetupActivity), textures)
                         .collect { setBusy(true, it.step, it.fraction, it.detail) }
                     setBusy(true, "packing the player image", -1f, "")
                     withContext(Dispatchers.IO) {
                         PlayerImage.install(out, pkgDir, filesDir, depot)
-                        PlayerImage.markCurrent(out, depot)
+                        PlayerImage.markCurrent(out, depot, textures)
                     }
                 }
                 // Always: the link is in internal storage, so it can go missing
@@ -1605,7 +1657,7 @@ class SetupActivity : Activity() {
                 // process is left the same answer, so it can remake the link
                 // itself if it comes back and finds it gone.
                 withContext(Dispatchers.IO) { DepotLocation.relink(this@SetupActivity, depot) }
-                PlayerImage.retargetContent(depot, this@SetupActivity, out, assets)
+                PlayerImage.retargetContent(depot, this@SetupActivity, out, assets, textures)
                     .collect { setBusy(true, it.step, it.fraction, it.detail) }
 
                 // Last, and only on the way out of a run that got here: this

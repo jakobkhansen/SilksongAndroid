@@ -34,3 +34,4 @@ gradlew       text eol=lf
 # place, and a .cs staged with CRLF is nobody's intention.
 *.cs          text eol=lf
 *.json        text eol=lf
+*.sha256      text eol=lf

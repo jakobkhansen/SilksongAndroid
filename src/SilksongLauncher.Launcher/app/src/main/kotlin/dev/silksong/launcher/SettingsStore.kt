@@ -41,6 +41,13 @@ class SettingsStore(context: Context) {
 
     enum class PerfOverlayMode { OFF, MINIMAL, DETAILED }
 
+    var textureMode: TextureMode
+        get() {
+            val saved = prefs.getString(KEY_TEXTURE_MODE, null)
+            return TextureMode.entries.firstOrNull { it.argument == saved } ?: TextureMode.QUALITY
+        }
+        set(value) { prefs.edit().putString(KEY_TEXTURE_MODE, value.argument).apply() }
+
     /**
      * The in-game OnGUI overlay (PerfOverlay.cs, Unity side): off, minimal
      * (just the FPS number) or detailed (FPS, frame breakdown, CPU, GPU, RAM
@@ -192,6 +199,7 @@ class SettingsStore(context: Context) {
         const val KEY_AUTO_PUSH = "auto_push"
         const val KEY_PERF_OVERLAY = "perf_overlay"
         const val KEY_PERF_OVERLAY_MODE = "perf_overlay_mode"
+        const val KEY_TEXTURE_MODE = "texture_mode"
         const val MODE_MINIMAL = "minimal"
         const val MODE_DETAILED = "detailed"
         const val KEY_SKIP_INTRO = "skip_intro"

@@ -8,7 +8,9 @@
 # a library is what a library should be.
 
 cmake_minimum_required(VERSION 3.22.1)
-project(monojni C)
+project(monojni C CXX)
+
+add_subdirectory(texturecodec)
 
 add_library(monojni SHARED monojni.c)
 
