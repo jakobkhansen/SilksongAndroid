@@ -329,6 +329,8 @@ public class DsIconGrid
         if (_desc != null)
             DsWidgets.Place(_desc.rectTransform, 0f, titleH + 10f, detail.width,
                             detail.height - titleH - 18f);
+        _descTop = detail.y + titleH + 10f;
+        _descW = detail.width;
 
         _empty = DsWidgets.Label(_grid, "empty", EmptyMessage, DsTheme.BodySize,
                                  DsTheme.InkFaint, TmpAlign.Center);
@@ -862,6 +864,31 @@ public class DsIconGrid
         if (_title != null) _title.text = has ? (_flat[_selected].Name ?? "") : "";
         if (_desc != null) _desc.text = has ? (_flat[_selected].Description ?? "") : "";
     }
+
+    /// <summary>
+    /// Where the detail pane's prose ends, in the host's space (y down), for a
+    /// screen that hangs something under it -- the Linecaster's lures. Measured
+    /// only when the text changes, because laying it out is not free.
+    /// </summary>
+    public float DetailTextBottom
+    {
+        get
+        {
+            if (_desc == null) return _descTop;
+            string text = _desc.text ?? "";
+            if (!ReferenceEquals(text, _measuredText))
+            {
+                _measuredText = text;
+                _measuredH = 0f;
+                try { if (text.Length > 0) _measuredH = _desc.GetPreferredValues(text, _descW, 0f).y; }
+                catch { }
+            }
+            return _descTop + _measuredH;
+        }
+    }
+
+    float _descTop, _descW, _measuredH;
+    string _measuredText;
 
     /// <summary>
     /// Show something the grid does not own, for a screen that has a second

@@ -60,6 +60,11 @@ public class DsLoadoutScreen : IDsScreen, IDsActionBar
     // is offered. Reserved whether or not they are showing: the pair comes and
     // goes with the bench and with the selection, and a description that
     // reflowed each time would be worse than a gap that does not move.
+    //
+    // A tool with its own X action (CHANGE LURE) adds a third at a bench. That
+    // one stacks up into the prose's space rather than taking it from every
+    // other tool; the stack is bottom-aligned and the prose top-aligned, and
+    // the one tool that has it has a short description.
     static readonly float ActionBand = DsActionBar.PaneBand(2);
     const int   ListColumns = 3;
     const float SlotIcon = 96f;
@@ -76,6 +81,7 @@ public class DsLoadoutScreen : IDsScreen, IDsActionBar
 
     readonly DsIconGrid _grid = new DsIconGrid();
     readonly DsToolTween _tween = new DsToolTween();
+    readonly DsCycleRow _cycleRow = new DsCycleRow();
     readonly List<Image> _slots = new List<Image>();
     /// <summary>Whether each drawn slot is still locked, and which crest slot it is.</summary>
     readonly List<bool> _slotLocked = new List<bool>();
@@ -143,12 +149,13 @@ public class DsLoadoutScreen : IDsScreen, IDsActionBar
                     capReach: ListX - (LeftX + LeftW + ListX) * 0.5f);
 
         _tween.Build(host);
+        _cycleRow.Build(host);
 
         Refresh(force: true);
     }
 
     public void OnShow() { Refresh(force: true); }
-    public void OnHide() { ShowCrestPicker(false); _tween.Cancel(); }
+    public void OnHide() { ShowCrestPicker(false); _tween.Cancel(); _cycleRow.Hide(); }
 
     public void Tick(float dt)
     {
@@ -165,6 +172,12 @@ public class DsLoadoutScreen : IDsScreen, IDsActionBar
         }
         _grid.Tick();
         _tween.Tick(dt);
+
+        // The lures under the Linecaster's description, for whichever tool the
+        // description is about.
+        ToolItem described = null;
+        if (!_choosingCrest && DsGameData.InGame && LockedPick() < 0) described = SelectedTool();
+        _cycleRow.Tick(dt, described, DetailX + DetailW * 0.5f, _grid.DetailTextBottom, DetailW);
     }
 
     // ── data ────────────────────────────────────────────────────────────────
@@ -222,7 +235,14 @@ public class DsLoadoutScreen : IDsScreen, IDsActionBar
                 try { left = tool.SavedData.AmountLeft; } catch { }
                 var binding = equipped ? Binding(tool) : null;
                 int bound = binding.HasValue ? 1 + (int)binding.Value : 0;
-                hash = hash * 31 + (unlocked ? 1 : 0) + (equipped ? 2 : 0) + left * 7 + bound * 5;
+                // The art, for a tool whose state picks it: changing the
+                // Linecaster's lure swaps its icon and nothing else.
+                int art = 0;
+                if (unlocked)
+                {
+                    try { var s = tool.InventorySpriteBase; if (s != null) art = s.GetInstanceID(); } catch { }
+                }
+                hash = hash * 31 + (unlocked ? 1 : 0) + (equipped ? 2 : 0) + left * 7 + bound * 5 + art;
             }
             foreach (var extra in DsGameArt.ExtraToolSlots())
                 hash = hash * 31 + extra.Id.GetHashCode() + (int)extra.Type;
@@ -1283,10 +1303,18 @@ public class DsLoadoutScreen : IDsScreen, IDsActionBar
             return;
         }
 
-        if (!atBench) return;
-
         var tool = SelectedTool();
         if (tool == null) return;
+
+        // The tool's own X action -- CHANGE LURE on the Linecaster. Greyed off
+        // the bench rather than withdrawn, as the game draws its prompt: it is
+        // a property of the tool worth knowing about, not just a bench control.
+        string toggle = ToggleLabel(tool);
+        if (toggle != null)
+            into.Add(new DsAction(toggle, atBench ? (Action)(() => Toggle(tool)) : null,
+                                  !atBench, DsActionPlace.Pane));
+
+        if (!atBench) return;
 
         bool equipped = false;
         try { equipped = ToolItemManager.IsToolEquipped(tool.name); } catch { }
@@ -1437,6 +1465,78 @@ public class DsLoadoutScreen : IDsScreen, IDsActionBar
 
         _lockedPick = -1;
         Refresh(force: true);
+    }
+
+    // ── CHANGE LURE ─────────────────────────────────────────────────────────
+
+    string _toggleLabelTool, _toggleLabel;
+
+    /// <summary>
+    /// The button for the tool's own X action, in the game's words ("Change
+    /// Lure"), or null for a tool that has none. Cached per tool: this is asked
+    /// every frame, and the label is a localisation lookup.
+    /// </summary>
+    string ToggleLabel(ToolItem tool)
+    {
+        try
+        {
+            // InventoryItemToolBase.Extra's own conditions for offering it.
+            if (!tool.IsUnlockedNotHidden || !tool.DisplayTogglePrompt) return null;
+        }
+        catch { return null; }
+
+        if (_toggleLabelTool != tool.name)
+        {
+            string text = null;
+            try { text = tool.CustomToggleText; } catch { }
+            _toggleLabel = string.IsNullOrEmpty(text) ? "CHANGE" : text.ToUpperInvariant();
+            _toggleLabelTool = tool.name;
+        }
+        return _toggleLabel;
+    }
+
+    /// <summary>
+    /// Do what X does on the tool in the game's own pane.
+    ///
+    /// With that pane open, its item is pressed for real, so the top screen
+    /// plays the change exactly as the game does -- the icon flash, the sound,
+    /// the selector sliding to the next lure. Otherwise the tool is toggled
+    /// directly: InventoryItemToolBase.DoExtraPress is DoToggle plus that
+    /// presentation, and the presentation belongs to a pane nobody is looking at.
+    /// Either way the HUD is told, since the bound tool's icon is the lure's.
+    /// </summary>
+    void Toggle(ToolItem tool)
+    {
+        try
+        {
+            if (!AtBench() || !tool.CanToggle) return;
+
+            bool done = PressInGamePane(tool);
+            if (!done)
+            {
+                bool changedVisually;
+                done = tool.DoToggle(out changedVisually);
+            }
+            if (!done) return;
+
+            ToolItemManager.SendEquippedChangedEvent(force: true);
+            Refresh(force: true);
+        }
+        catch (Exception e) { Debug.LogWarning("[DualScreen] toggle failed: " + e.Message); }
+    }
+
+    static bool PressInGamePane(ToolItem tool)
+    {
+        // Extra() on a one-for-one tool starts a hold-to-reload instead.
+        if (tool.ReplenishUsage == ToolItem.ReplenishUsages.OneForOne) return false;
+
+        // Active objects only, so this finds the pane only while it is open.
+        foreach (var item in UnityEngine.Object.FindObjectsOfType<InventoryItemTool>())
+        {
+            if (item == null || item.ItemData != tool || !item.isActiveAndEnabled) continue;
+            return item.Extra();
+        }
+        return false;
     }
 
     void Unequip(ToolItem tool)

@@ -21,6 +21,7 @@ static class Program
         Pinch();
         DragAndFling();
         ZoomSlider();
+        CycleRow();
         Console.WriteLine("Dual-screen layout, HUD routing and gestures: " + assertions + " assertions passed");
     }
 
@@ -28,6 +29,20 @@ static class Program
     {
         assertions++;
         if (!condition) throw new Exception(message);
+    }
+
+    static void CycleRow()
+    {
+        var all = DsCycleLayout.Offsets(new[] { true, true, true }, 1.8f);
+        Assert(all.SequenceEqual(new[] { -1.8f, 0f, 1.8f }), "Three lures not centred on the middle one");
+
+        // A missing lure closes the row up, as the game's centred layout does.
+        var gap = DsCycleLayout.Offsets(new[] { true, false, true }, 1.8f);
+        Assert(gap[0] == -0.9f && float.IsNaN(gap[1]) && gap[2] == 0.9f,
+               "Two lures not centred around the missing one");
+
+        Assert(!DsCycleLayout.Visible(new[] { true, false, false }), "A single lure is still offered as a choice");
+        Assert(DsCycleLayout.Visible(new[] { false, true, true }), "Two lures are not offered as a choice");
     }
 
     static DsTouch.Point P(TouchPhase phase, float x, float y, double time, int id = 0) =>
