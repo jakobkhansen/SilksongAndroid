@@ -78,7 +78,8 @@ $engine = @(
     'UnityEngine.Physics2DModule','UnityEngine.AnimationModule','UnityEngine.ParticleSystemModule',
     'UnityEngine.AudioModule','UnityEngine.UnityWebRequestModule','UnityEngine.ImageConversionModule',
     'UnityEngine.ScreenCaptureModule','UnityEngine.JSONSerializeModule','UnityEngine.SpriteMaskModule',
-    'UnityEngine.TilemapModule','UnityEngine.VideoModule','UnityEngine.AssetBundleModule'
+    'UnityEngine.TilemapModule','UnityEngine.VideoModule','UnityEngine.AssetBundleModule',
+    'UnityEngine.InputModule'
 ) | ForEach-Object {
     $p = Join-Path $Player "$_.dll"
     if (Test-Path $p) { "    <Reference Include=`"$_`"><HintPath>$p</HintPath><Private>false</Private></Reference>" }
@@ -104,6 +105,7 @@ $game = @(
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>
     <LangVersion>9.0</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <DefineConstants>UNITY_ANDROID;ENABLE_INPUT_SYSTEM</DefineConstants>
     <AssemblyName>PatchCheck</AssemblyName>

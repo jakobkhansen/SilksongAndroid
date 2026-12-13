@@ -48,6 +48,7 @@
 //     adb shell "echo 'on=1 edges=1' > $F"   # + every button edge, with frame gap
 //     adb shell "echo 'on=1 isevents=1' > $F" # + Input System events that change A
 //     adb shell "echo 'on=1 legacy=1' > $F"  # + legacy Input Manager joystick edges
+//     adb shell "echo 'on=1 trigevents=1' > $F" # + every pad event's R2 click / trigger
 //     adb logcat -d | grep InputProbe
 //
 // `edges=1` is the one that proves a drop: it prints the frame number and the
@@ -90,8 +91,26 @@ public class InputProbe : MonoBehaviour
     // Every Input System event that changes the gamepad's A button, with the
     // frame it is processed on. Two of these on the same frame are a tap the
     // Input System received and polling then lost.
+    // Every pad event with the right trigger's click bit and value as the
+    // game will get them (after TriggerClick), and whether the Input System is
+    // about to drop it for being older than the last one it applied.
+    static void ReportTriggerEvent(ISLow.InputEventPtr eventPtr, IS.InputDevice device)
+    {
+        var pad = device as IS.Gamepad;
+        if (pad == null) return;
+        bool isState = eventPtr.IsA<ISLow.StateEvent>();
+        if (!isState && !eventPtr.IsA<ISLow.DeltaStateEvent>()) return;
+        bool hasBit = TriggerClick.IsClickDown(eventPtr, TriggerClick.RightKey, out bool click);
+        bool hasValue = IS.InputControlExtensions.ReadValueFromEvent(pad.rightTrigger, eventPtr, out float value);
+        Debug.Log(Tag + "ev " + (isState ? "state" : "delta") + " t=" + (eventPtr.time * 1000).ToString("F1")
+                  + " r2=" + (hasBit ? (click ? "1" : "0") : "-") + " rt=" + (hasValue ? value.ToString("F2") : "-")
+                  + (eventPtr.time < device.lastUpdateTime ? " STALE" : "")
+                  + " now=" + pad.rightTrigger.ReadValue().ToString("F2") + "  frame=" + Time.frameCount);
+    }
+
     static void OnInputSystemEvent(ISLow.InputEventPtr eventPtr, IS.InputDevice device)
     {
+        if (On && Flag("trigevents", false)) ReportTriggerEvent(eventPtr, device);
         if (!On || !Flag("isevents", false)) return;
         var pad = device as IS.Gamepad;
         if (pad == null) return;

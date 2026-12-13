@@ -26,12 +26,18 @@
 // on the same frame but can be processed in two separate Input System updates,
 // and only the state after both is what the game polls.
 //
-// Nothing is delayed. A press that already spans a frame never triggers this,
-// and the one that does is shown on the same frame it would have been lost on.
+// Nothing is delayed, except an edge on the frame right after one that was
+// kept: that frame still shows the kept state, so the new edge shows one frame
+// later. A second quick tap right after a rescued one is therefore a second
+// press instead of merging into the first.
 //
-// Only digital buttons: the face buttons, shoulders, stick clicks, start and
-// select. The d-pad and triggers are axes on Android, and writing a "button"
-// on one of those writes the axis under it.
+// Digital buttons -- the face buttons, shoulders, stick clicks, start and
+// select -- and the triggers' clicks (see TriggerClick). The d-pad is an axis
+// on Android, and writing a "button" on it writes the axis under it. The
+// triggers are axes too, but a trigger is tracked by its click alone and
+// written fully pulled or released, which is what TriggerClick makes the click
+// read as anyway; its analog travel is never second-guessed, so a pull that
+// wobbles around a threshold is not turned into extra presses.
 //
 // Off switch, read once per launch, for A/B testing without a rebuild:
 //
@@ -57,14 +63,17 @@ public static class TapLatch
     sealed class Button
     {
         public ButtonControl Control;
+        // For a trigger, the key code of its click; -1 for a button.
+        public int ClickKey = -1;
         // What the pad last reported, from the events themselves.
         public bool Physical;
         // What the game saw on the previous frame.
         public bool AtStart;
         // How many times the pad reported a change during this update.
         public int Changes;
-        // Showing the opposite of Physical for one frame.
+        // Showing ForcedTo, the opposite of Physical, for one frame.
         public bool Forced;
+        public bool ForcedTo;
     }
 
     static readonly Dictionary<int, Button[]> s_Pads = new Dictionary<int, Button[]>();
@@ -102,6 +111,15 @@ public static class TapLatch
             if (c == null) continue;
             buttons.Add(new Button { Control = c, Physical = c.isPressed });
         }
+        if (TriggerClick.Applies(pad))
+        {
+            if (pad.leftTrigger != null)
+                buttons.Add(new Button { Control = pad.leftTrigger, ClickKey = TriggerClick.LeftKey,
+                                         Physical = TriggerClick.IsClickDown(pad, TriggerClick.LeftKey) });
+            if (pad.rightTrigger != null)
+                buttons.Add(new Button { Control = pad.rightTrigger, ClickKey = TriggerClick.RightKey,
+                                         Physical = TriggerClick.IsClickDown(pad, TriggerClick.RightKey) });
+        }
         Debug.Log(Tag + "tracking " + buttons.Count + " buttons on '" + pad.displayName + "' (" + pad.layout + ")");
         return buttons.ToArray();
     }
@@ -124,12 +142,13 @@ public static class TapLatch
 
                 foreach (Button b in buttons)
                 {
+                    // The game saw the forced state last frame, not Physical.
+                    b.AtStart = b.Forced ? b.ForcedTo : b.Physical;
                     if (b.Forced)
                     {
                         Set(b.Control, b.Physical);
                         b.Forced = false;
                     }
-                    b.AtStart = b.Physical;
                     b.Changes = 0;
                 }
             }
@@ -162,10 +181,18 @@ public static class TapLatch
 
         foreach (Button b in buttons)
         {
-            // False when the event does not carry this control (a delta event
-            // for some other part of the state).
-            if (!b.Control.ReadValueFromEvent(eventPtr, out float value)) continue;
-            bool pressed = b.Control.IsValueConsideredPressed(value);
+            bool pressed;
+            if (b.ClickKey >= 0)
+            {
+                if (!TriggerClick.IsClickDown(eventPtr, b.ClickKey, out pressed)) continue;
+            }
+            else
+            {
+                // False when the event does not carry this control (a delta
+                // event for some other part of the state).
+                if (!b.Control.ReadValueFromEvent(eventPtr, out float value)) continue;
+                pressed = b.Control.IsValueConsideredPressed(value);
+            }
             if (pressed == b.Physical) continue;
             b.Physical = pressed;
             b.Changes++;
@@ -187,6 +214,7 @@ public static class TapLatch
                     if (b.Forced || b.Changes == 0 || b.Physical != b.AtStart) continue;
                     Set(b.Control, !b.AtStart);
                     b.Forced = true;
+                    b.ForcedTo = !b.AtStart;
                     Debug.Log(Tag + (b.AtStart ? "re-press" : "tap") + " on " + b.Control.name
                               + " kept for one frame (" + b.Changes + " changes)  frame=" + Time.frameCount);
                 }
