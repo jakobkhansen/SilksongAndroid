@@ -33,7 +33,9 @@ Steam integration for game files and cloud saves, and the same for the GOG versi
 2. Supply your own game files. Either copy them across from your PC yourself,
    or let the app fetch them for you by signing in to Steam or GOG.
 3. Press the button. The app fetches everything it needs and builds the game.
-   The build takes 20–30 minutes on a Snapdragon 8 Gen 2.
+   The build takes 20–30 minutes on a Snapdragon 8 Gen 2. You can switch apps
+   or turn off the screen during the download and build. Allow notifications
+   to see progress and tap the notification to return to setup.
 4. Play!
 
 Any device should do (tested on the AYN Thor and the Retroid Pocket Flip 2). Open an issue

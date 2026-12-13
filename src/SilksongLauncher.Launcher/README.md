@@ -14,6 +14,8 @@ assembles the player image, all on the device.
 app/src/main/
 ├── kotlin/dev/silksong/launcher/
 │   ├── SetupActivity.kt        # first-run flow: one question, one button, one bar
+│   ├── PortService.kt          # foreground service for downloads and builds
+│   ├── PortPipeline.kt         # resumable steps from game files to installation
 │   ├── LauncherActivity.kt     # the menu once the game is built
 │   ├── LoginActivity.kt        # Steam sign-in, incl. QR
 │   ├── SettingsActivity.kt     # the toggles the game reads at launch

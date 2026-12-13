@@ -241,6 +241,9 @@ step_5_apk_shell() {
             android:exported="false" android:process=":launcher"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <service android:name="dev.silksong.launcher.PortService"
+            android:exported="false" android:process=":launcher"
+            android:foregroundServiceType="dataSync" />
         <!--
           The two builder processes. See MonoService: the .NET runtime needs a
           process of its own, cannot be started twice in one, and a run
@@ -274,6 +277,10 @@ XML
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="$TARGET_SDK" />
     <uses-feature android:glEsVersion="0x00030002" android:required="true" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!--
       Haptics. The game mixes vibration every frame and hands it to InControl,
       whose UnityInputDevice.Vibrate is an empty method on Android, so
