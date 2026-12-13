@@ -77,16 +77,9 @@ If you set the game up with an earlier version of the app that didn't copy (2.2.
 earlier), it will copy the files on the next rebuild. After that you can delete that
 folder too.
 
-### GOG
-
-If you own Silksong on GOG, press **Sign in to GOG** in the app.
-Sign in on GOG's own page; the app checks that your account owns the game, downloads its
-**Linux** installer (about 2.5 GB) and unpacks it. That needs about 11 GB of free space while
-it runs, and the installer is deleted once it has been unpacked.
-
-You can also download the Linux installer (`hollow_knight_silksong_<version>.sh`) from your GOG
-library yourself, put it on the device, press **Supply manually**, choose **The Linux installer
-from GOG** and pick the `.sh` file. Don't run or unpack the installer yourself; the app does that.
+If you have GOG's Linux installer (`hollow_knight_silksong_<version>.sh`), you can supply that
+instead: put it on the device, press **Supply manually**, choose **The Linux installer from GOG**
+and pick the `.sh` file. Don't run or unpack the installer yourself; the app does that.
 
 ## Updating the game
 
