@@ -326,6 +326,9 @@ public class DsLoadoutScreen : IDsScreen, IDsActionBar
         Vector2 artPx;
         float scale = CrestScale(crest, ringW, ringH, SlotIcon, out artPx);
 
+        if (slots != null)
+            cy -= ExtraRowClearance(slots, cx, cy, scale, artPx);
+
         if (_crestImage != null)
             DsWidgets.Place(_crestImage.rectTransform, cx - artPx.x * 0.5f, cy - artPx.y * 0.5f,
                             artPx.x, artPx.y);
@@ -467,6 +470,45 @@ public class DsLoadoutScreen : IDsScreen, IDsActionBar
         }
     }
 
+    const float ExtraGap = 18f;
+    // The least space kept between a crest socket and the extra-slots row.
+    const float ExtraClearance = 14f;
+
+    /// <summary>Where the extra-slots row goes: centred beneath the crest.</summary>
+    Rect ExtraRow(int count)
+    {
+        float width = count * ExtraIcon + (count - 1) * ExtraGap;
+        return new Rect((LeftW - width) * 0.5f, _crestH - ExtraIcon - 8f, width, ExtraIcon);
+    }
+
+    /// <summary>
+    /// How far to lift the crest so no socket over the extra-slots row comes
+    /// within <see cref="ExtraClearance"/> of it. Zero for most crests; the
+    /// Seafarer has a socket low and central enough to sit on the row. Capped
+    /// so the crest never climbs into its own name.
+    /// </summary>
+    float ExtraRowClearance(ToolCrest.SlotInfo[] slots, float cx, float cy, float scale, Vector2 artPx)
+    {
+        int count = DsGameArt.ExtraToolSlots().Count;
+        if (count == 0) return 0f;
+
+        Rect row = ExtraRow(count);
+        float need = 0f;
+        float top = cy - artPx.y * 0.5f;
+        for (int i = 0; i < slots.Length; i++)
+        {
+            float x = cx + slots[i].Position.x * scale - SlotIcon * 0.5f;
+            float y = cy - slots[i].Position.y * scale - SlotIcon * 0.5f;
+            top = Mathf.Min(top, y);
+            if (x + SlotIcon <= row.xMin - ExtraClearance || x >= row.xMax + ExtraClearance) continue;
+            need = Mathf.Max(need, y + SlotIcon + ExtraClearance - row.yMin);
+        }
+
+        // The crest name ends at 66; keep a little air under it.
+        float room = Mathf.Max(0f, top - 76f);
+        return Mathf.Min(need, room);
+    }
+
     /// <summary>
     /// The tools equipped OUTSIDE the crest's own ring, in a row under it.
     ///
@@ -481,10 +523,9 @@ public class DsLoadoutScreen : IDsScreen, IDsActionBar
         if (extra.Count == 0) return;
 
         // Centred as a row beneath the crest, clear of its lowest slot.
-        const float gap = 18f;
-        float width = extra.Count * ExtraIcon + (extra.Count - 1) * gap;
-        float x = (LeftW - width) * 0.5f;
-        float y = _crestH - ExtraIcon - 8f;
+        Rect row = ExtraRow(extra.Count);
+        float x = row.x;
+        float y = row.y;
 
         for (int i = 0; i < extra.Count; i++)
         {
@@ -498,7 +539,7 @@ public class DsLoadoutScreen : IDsScreen, IDsActionBar
 
             AddSlot(x, y, ExtraIcon, DsTheme.ToolTypeColor(extra[i].Type), tool,
                     extra[i].Type, false, -1, extra[i].Id);
-            x += ExtraIcon + gap;
+            x += ExtraIcon + ExtraGap;
         }
     }
     // Tucked into the top-left corner: near enough to read as part of the
