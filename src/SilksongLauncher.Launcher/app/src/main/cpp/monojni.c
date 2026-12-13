@@ -47,9 +47,11 @@
 #include <fcntl.h>
 #include <jni.h>
 #include <limits.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/uio.h>
 #include <unistd.h>
 
 #define LOG_TAG "monojni"
@@ -119,10 +121,59 @@ static void write_result(void) {
     snprintf(tmp, sizeof(tmp), "%s.tmp", g_result_path);
     FILE *f = fopen(tmp, "w");
     if (!f) return;
-    fprintf(f, "%u", code);
+    // Signed. The runtime hands the code over as unsigned, but a .NET exit
+    // code is an int and il2cpp's failure path returns -1. Written with %u
+    // that was 4294967295, which the launcher could not parse as an Int and so
+    // reported as the generic 120 -- a real answer turned into "no answer"
+    // (issue #46).
+    fprintf(f, "%d", (int)code);
     fflush(f);
     fclose(f);
     rename(tmp, g_result_path);
+}
+
+// Managed Console output, sent where the launcher can read it.
+//
+// On android-arm64 System.Console never touches fd 1 or 2: both
+// Console.Out and Console.Error are a LogcatStream, which hands each line to
+// liblog's __android_log_print under the tag "DOTNET". So redirecting the
+// descriptors below catches the runtime's own native complaints and nothing a
+// program prints -- il2cpp could fail with a perfectly good message and leave
+// convert.log empty, and that is what issue #46 got: "it printed nothing at
+// all" from a conversion that returned -1 after 83 seconds.
+//
+// The runtime asks a host-supplied PINVOKE_OVERRIDE before it resolves any
+// P/Invoke, with the DllImport's own library and entry names. Answering that
+// one call -- liblog's __android_log_print -- with log_to_out routes the
+// Console's lines onto stderr, which is the out file. Everything else gets
+// NULL and resolves as it always did.
+//
+// The managed side declares it as (level, tag, format, args, IntPtr) with a
+// format of "%s"; on arm64 a variadic call passes its arguments exactly like
+// a fixed one, so this signature receives them as sent.
+static int g_out_redirected = 0;
+
+static int log_to_out(int prio, const char *tag, const char *fmt, const char *msg, void *unused) {
+    if (g_out_redirected && tag && strcmp(tag, "DOTNET") == 0 && fmt && strcmp(fmt, "%s") == 0) {
+        const char *m = msg ? msg : "";
+        // One writev per line, so lines from different threads cannot
+        // interleave mid-line.
+        struct iovec iov[2] = {
+            { (void *)m, strlen(m) },
+            { (void *)"\n", 1 },
+        };
+        writev(STDERR_FILENO, iov, 2);
+        return 1;
+    }
+    return __android_log_print(prio, tag, fmt, msg, unused);
+}
+
+static const void *pinvoke_override(const char *library, const char *entry) {
+    if (library && entry && strcmp(entry, "__android_log_print") == 0 &&
+        strncmp(library, "liblog", 6) == 0) {
+        return (const void *)log_to_out;
+    }
+    return NULL;
 }
 
 static int sb_add(strbuf *b, const char *s) {
@@ -217,6 +268,7 @@ Java_dev_silksong_launcher_MonoBridge_nativeRun(
             // block of output when the program finally exits.
             setvbuf(stdout, NULL, _IOLBF, 0);
             setvbuf(stderr, NULL, _IONBF, 0);
+            g_out_redirected = 1;
         }
     }
 
@@ -309,6 +361,12 @@ Java_dev_silksong_launcher_MonoBridge_nativeRun(
     // and a real host would honour that -- but this runtime collects with
     // SGen, which has no server collector, and nothing here reads that file
     // anyway. Saying false leaves no room for it to arrive by another route.
+    // PINVOKE_OVERRIDE is a function pointer passed as a number; the runtime
+    // reads it back with strtoull. See log_to_out.
+    char override_str[32];
+    snprintf(override_str, sizeof(override_str), "%llu",
+             (unsigned long long)(uintptr_t)pinvoke_override);
+
     const char *keys[] = {
         "TRUSTED_PLATFORM_ASSEMBLIES",
         "APP_PATHS",
@@ -318,9 +376,10 @@ Java_dev_silksong_launcher_MonoBridge_nativeRun(
         "System.Globalization.Invariant",
         "System.GC.Server",
         "System.GC.Concurrent",
+        "PINVOKE_OVERRIDE",
     };
     const char *values[] = {
-        tpa.data, app_dir, app_dir, app_dir, runtime_dir, "true", "false", "false",
+        tpa.data, app_dir, app_dir, app_dir, runtime_dir, "true", "false", "false", override_str,
     };
 
     void *host = NULL;

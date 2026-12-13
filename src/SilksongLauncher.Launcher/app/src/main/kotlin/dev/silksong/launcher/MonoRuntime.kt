@@ -432,7 +432,9 @@ object MonoRuntime {
             out.delete()
             // Read before this, so deleting here rather than after the read
             // is what keeps a cancelled run from leaving one behind.
-            val code = result.takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull()
+            // Long first: monojni before this release wrote the code unsigned,
+            // so a -1 arrived as 4294967295 and was read as "no code at all".
+            val code = result.takeIf { it.isFile }?.readText()?.trim()?.toLongOrNull()?.toInt()
             result.delete()
             exitCode = code
         }

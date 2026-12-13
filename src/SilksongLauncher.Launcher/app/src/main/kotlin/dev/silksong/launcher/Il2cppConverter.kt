@@ -439,7 +439,11 @@ object Il2cppConverter {
                         "try again -- ${MonoRuntime.memory(context)}.",
                 )
             }
+            // Warnings skipped: il2cpp's output now reaches this, and its
+            // warnings name methods and types, any of which can contain
+            // "Exception" without being the reason the run failed.
             val why = result.output.lineSequence()
+                .filterNot { it.trimStart().startsWith("Warning:") }
                 .firstOrNull { it.contains("rror", true) || it.contains("xception", true) }
                 ?.trim()?.take(300)
                 ?: lastWords(log)
