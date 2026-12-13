@@ -1324,8 +1324,8 @@ public class DsLoadoutScreen : IDsScreen, IDsActionBar
 
         bool atBench = AtBench();
 
-        // Greyed rather than withdrawn while cursed (the Slab), as the game
-        // dims its own change-crest and equip prompts then.
+        // Greyed rather than withdrawn when the crest is locked in (the Slab's
+        // Cloakless crest, the Cursed crest), as the game dims its prompts.
         if (atBench)
         {
             bool crestBlocked = CrestChangeBlocked();
@@ -1410,9 +1410,10 @@ public class DsLoadoutScreen : IDsScreen, IDsActionBar
     }
 
     /// <summary>
-    /// The Slab's cursed crest is on, so tools can be neither equipped nor
-    /// removed: InventoryItemToolManager.CanChangeEquips refuses Regular
-    /// changes while Gameplay.CursedCrest.IsEquipped.
+    /// The Cursed crest (the curse that later becomes the Witch crest) is on,
+    /// so tools can be neither equipped nor removed:
+    /// InventoryItemToolManager.CanChangeEquips refuses Regular changes while
+    /// Gameplay.CursedCrest.IsEquipped.
     /// </summary>
     static bool HeroCursed()
     {
@@ -1427,8 +1428,8 @@ public class DsLoadoutScreen : IDsScreen, IDsActionBar
 
     /// <summary>
     /// The equipped crest may not be swapped out. InventoryToolCrestList
-    /// refuses the switch when the current crest IsHidden (the cursed crest is
-    /// the hidden one); the curse itself is checked too in case that changes.
+    /// refuses the switch when the current crest IsHidden, which both the
+    /// Slab's Cloakless crest and the Cursed crest are.
     /// </summary>
     static bool CrestChangeBlocked()
     {
