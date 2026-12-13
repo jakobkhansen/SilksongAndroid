@@ -162,7 +162,7 @@ public class DsLoadoutScreen : IDsScreen, IDsActionBar
         // Standing up from the bench closes it: the picker is a thing you can
         // only act on at one, and leaving it open would offer crests that
         // tapping no longer changes.
-        if (_choosingCrest && !AtBench()) ShowCrestPicker(false);
+        if (_choosingCrest && (!AtBench() || CrestChangeBlocked())) ShowCrestPicker(false);
         if (_choosingCrest) TickCrestPicker(dt);
 
         if (Time.unscaledTime >= _nextRefresh)
@@ -1270,6 +1270,7 @@ public class DsLoadoutScreen : IDsScreen, IDsActionBar
 
     void ChooseCrest(string crestId)
     {
+        if (CrestChangeBlocked()) { ShowCrestPicker(false); return; }
         try
         {
             ToolItemManager.SetEquippedCrest(crestId);
@@ -1323,9 +1324,14 @@ public class DsLoadoutScreen : IDsScreen, IDsActionBar
 
         bool atBench = AtBench();
 
+        // Greyed rather than withdrawn while cursed (the Slab), as the game
+        // dims its own change-crest and equip prompts then.
         if (atBench)
-            into.Add(new DsAction("CREST", () => ShowCrestPicker(true), false,
-                                  DsActionPlace.Pane));
+        {
+            bool crestBlocked = CrestChangeBlocked();
+            into.Add(new DsAction("CREST", crestBlocked ? null : (Action)(() => ShowCrestPicker(true)),
+                                  crestBlocked, DsActionPlace.Pane));
+        }
 
         // A locked socket replaces EQUIP with the only thing that can be done
         // to it. Shown greyed rather than withdrawn when there is nothing to
@@ -1360,11 +1366,13 @@ public class DsLoadoutScreen : IDsScreen, IDsActionBar
         bool equipped = false;
         try { equipped = ToolItemManager.IsToolEquipped(tool.name); } catch { }
 
+        bool cursed = HeroCursed();
+
         // Second, so it lands at the BOTTOM of the strip: it is the one that
         // acts on what the cursor is actually on, and the nearest the thumb.
         into.Add(equipped
-            ? new DsAction("UNEQUIP", () => Unequip(tool), false, DsActionPlace.Pane)
-            : new DsAction("EQUIP", () => Equip(tool), false, DsActionPlace.Pane));
+            ? new DsAction("UNEQUIP", cursed ? null : (Action)(() => Unequip(tool)), cursed, DsActionPlace.Pane)
+            : new DsAction("EQUIP", cursed ? null : (Action)(() => Equip(tool)), cursed, DsActionPlace.Pane));
     }
 
     /// <summary>
@@ -1399,6 +1407,39 @@ public class DsLoadoutScreen : IDsScreen, IDsActionBar
     {
         if (!DsGameData.InGame) return false;
         try { return PlayerData.instance.atBench; } catch { return false; }
+    }
+
+    /// <summary>
+    /// The Slab's cursed crest is on, so tools can be neither equipped nor
+    /// removed: InventoryItemToolManager.CanChangeEquips refuses Regular
+    /// changes while Gameplay.CursedCrest.IsEquipped.
+    /// </summary>
+    static bool HeroCursed()
+    {
+        if (!DsGameData.InGame) return false;
+        try
+        {
+            var cursed = GlobalSettings.Gameplay.CursedCrest;
+            return cursed != null && cursed.IsEquipped;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>
+    /// The equipped crest may not be swapped out. InventoryToolCrestList
+    /// refuses the switch when the current crest IsHidden (the cursed crest is
+    /// the hidden one); the curse itself is checked too in case that changes.
+    /// </summary>
+    static bool CrestChangeBlocked()
+    {
+        if (!DsGameData.InGame) return false;
+        if (HeroCursed()) return true;
+        try
+        {
+            var crest = ToolItemManager.GetCrestByName(PlayerData.instance.CurrentCrestID);
+            return crest != null && crest.IsHidden;
+        }
+        catch { return false; }
     }
 
     ToolItem SelectedTool()
