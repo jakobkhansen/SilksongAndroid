@@ -27,6 +27,7 @@ Stated first because it is the point of the whole design:
 
 ### Apache License 2.0
 
+* **[astcenc 5.3.0](https://github.com/ARM-software/astc-encoder/tree/5.3.0)** (`libtexturecodec.so`) — Copyright (c) 2020–2025 Arm Limited
 * **D8** (`assets/d8.zip`) — Copyright (c) The Android Open Source Project
 * **AndroidX** (annotation, startup, tracing) — Copyright (c) The Android Open
   Source Project
@@ -58,6 +59,10 @@ A copy of the Apache License 2.0 is at
 * **Mono.Cecil** — Copyright (c) Jb Evain
 * **AssetRipper.Primitives** — Copyright (c) AssetRipper contributors
 * **SLF4J** — Copyright (c) QOS.ch
+
+### The Unlicense
+
+* **[bcdec](https://github.com/iOrange/bcdec/tree/80859ed3b7afb1c527a2a99d70c61457bea72d0c)** (`libtexturecodec.so`) — Sergii Kudlai, under the Unlicense option.
 
 ### BSD family
 

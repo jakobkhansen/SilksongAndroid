@@ -7,6 +7,7 @@
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <RootNamespace>BundleSurgery</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <!--
@@ -21,6 +22,7 @@
   -->
   <ItemGroup>
     <PackageReference Include="AssetsTools.NET" Version="3.0.0" />
+    <EmbeddedResource Include="scenery.sha256" />
     <!--
       Mono.Cecil rewrites the game's File.Replace call sites to SafeIo, which
       is the only way to fix saving on devices whose storage cannot do it (see

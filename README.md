@@ -32,12 +32,32 @@ Steam integration for game files and cloud saves, and the same for the GOG versi
    and install it.
 2. Supply your own game files. Either copy them across from your PC yourself,
    or let the app fetch them for you by signing in to Steam or GOG.
-3. Press the button. The app fetches everything it needs and builds the game.
-   The build takes 20–30 minutes on a Snapdragon 8 Gen 2.
+3. Choose a texture format and press **Start porting**. The build takes
+   20–30 minutes on a Snapdragon 8 Gen 2, plus time for ASTC conversion.
 4. Play!
 
 Any device should do (tested on the AYN Thor and the Retroid Pocket Flip 2). Open an issue
 if your device doesn't work.
+
+### Texture conversion
+
+| Setting | During porting |
+| --- | --- |
+| **ASTC quality** (default) | Encodes all eligible textures in 4×4 blocks. |
+| **ASTC optimized** | Uses 6×6 blocks for recognized scenery atlases and 4×4 for the rest, including UI and normal maps. |
+| **DDS (no optimization)** | Keeps the original textures and skips encoding. |
+
+Both ASTC options convert DXT1, DXT5, BC7 and non-readable RGBA32 textures.
+They preserve CPU-readable raw images, RGB24 lookup data, font textures and
+Crunch-compressed gradients. Optimized checks the original texture name and
+SHA-256 digest, so a new or changed atlas defaults to 4×4. The list is in
+[`scenery.sha256`](tools/bundle-surgery/scenery.sha256).
+
+The app converts its own copy of the game in place. A resumed port or a mod
+rebuild keeps the same ASTC setting. To switch after conversion, use
+**Settings → Reset and re-port**, tick **Also delete the game files** and
+supply fresh Linux files. Keep your original download if you want to try
+both settings.
 
 ### Supplying the game files yourself
 
@@ -189,6 +209,17 @@ make surgery    # once: build bundle-surgery
 make dev        # rebuild, repackage, install
 ```
 
-Requires an Android SDK, JDK 17+ and the .NET 8 SDK; on Windows use Git Bash.
+Requires an Android SDK, JDK 17+ and the .NET 8 SDK. The native build uses
+NDK 27.2.12479018 and CMake 3.22.1 and fetches pinned astcenc and bcdec
+sources on the first build. On Windows use Git Bash. With the player already
+cached, you can build without Make or a connected device by running
+
+```bash
+dotnet build -c Release tools/bundle-surgery
+dotnet build -c Release tools/mod-weaver
+INSTALL=0 DEBUGGABLE=1 bash tools/depot-to-apk/dev.sh
+```
+
+This uses the local Android debug keystore at `~/.android/debug.keystore`.
 `make docker-apk` does the same in a container. See [COPILOT.md](COPILOT.md)
 for the full development loop.

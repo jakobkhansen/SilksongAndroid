@@ -6,10 +6,9 @@ using System.Text;
 namespace BundleSurgery;
 
 // bundle-surgery: surgical rewrites of Unity asset bundles for the Silksong
-// Android port. The pipeline's main consumer is `extract-vulkan-android`,
-// which slices each shader down to its Vulkan blob and retargets the
-// bundle's BuildTarget header from Linux to Android. All other commands
-// are dev/inspection tools.
+// Android port. The launcher uses extract-vulkan-android for loose files
+// and retarget-tree for bundles. Both keep Vulkan, target Android and
+// optionally convert textures during the same rewrite.
 //
 // usage:
 //   dotnet run -- <command> [args]
@@ -73,13 +72,13 @@ internal static class Program
         {
             Console.Error.WriteLine("usage: BundleSurgery <command> [args]");
             Console.Error.WriteLine("commands:");
-            Console.Error.WriteLine("  extract-vulkan-android <in.bundle> <out.bundle>  — extract Vulkan SPIR-V slice + retarget to Android (the main pipeline command)");
+            Console.Error.WriteLine("  extract-vulkan-android <input> <output> [quality|optimized|dds] — retarget a bundle or loose .assets file");
             Console.Error.WriteLine("  set-unity-version <file> <version>               — rewrite the Unity version stamped in a SerializedFile (e.g. strip an internal branch suffix)");
             Console.Error.WriteLine("  set-graphics-apis <globalgamemanagers> <ids>     — set BuildSettings.m_GraphicsAPIs (21=Vulkan, 11=GLES3, 17=OpenGLCore)");
             Console.Error.WriteLine("  set-build-version <globalgamemanagers> <version> — set BuildSettings.m_Version (must match the SerializedFile version)");
             Console.Error.WriteLine("  patch-catalog-path <in.bin> <out.bin> <abs-path> — repoint an Addressables catalog's content root at an absolute path");
             Console.Error.WriteLine("  redirect-file-replace <Assembly-CSharp.dll> <SilksongIo.dll> — point the game's File.Replace calls at SafeIo (fixes saving where ReplaceFile is unsupported)");
-            Console.Error.WriteLine("  retarget-tree <src-dir> <dst-dir>               — extract-vulkan-android over a whole bundle tree, in parallel, resumable");
+            Console.Error.WriteLine("  retarget-tree <src-dir> <dst-dir> [quality|optimized|dds] — retarget a whole bundle tree, resumable");
             Console.Error.WriteLine();
             Console.Error.WriteLine("inspection (diagnostic):");
             return 2;
@@ -92,8 +91,8 @@ internal static class Program
             "set-build-version" when args.Length >= 3 => SetBuildVersion(args[1], args[2]),
             "patch-catalog-path" when args.Length >= 4 => PatchCatalogPath(args[1], args[2], args[3]),
             "redirect-file-replace" when args.Length >= 3 => RedirectFileReplace.Run(args[1], args[2]),
-            "retarget-tree" when args.Length >= 3 => RetargetTree(args[1], args[2]),
-            "extract-vulkan-android" when args.Length >= 3 => ExtractVulkanAndroid(args[1], args[2]),
+            "retarget-tree" when args.Length is 3 or 4 => RetargetTree(args[1], args[2], TextureConversion.Parse(args.ElementAtOrDefault(3))),
+            "extract-vulkan-android" when args.Length is 3 or 4 => ExtractVulkanAndroid(args[1], args[2], TextureConversion.Parse(args.ElementAtOrDefault(3))),
             "shader-report" when args.Length >= 2 => ShaderReport(args[1]),
             _ => Usage(),
         };
@@ -113,7 +112,7 @@ internal static class Program
     // temporary file and moved into place, and existing outputs are skipped,
     // so an interrupted run resumes rather than restarting -- worth having for
     // a multi-gigabyte job.
-    static int RetargetTree(string srcRoot, string dstRoot)
+    static int RetargetTree(string srcRoot, string dstRoot, TextureMode mode)
     {
         srcRoot = Path.GetFullPath(srcRoot);
         dstRoot = Path.GetFullPath(dstRoot);
@@ -139,7 +138,7 @@ internal static class Program
         var errors = new System.Collections.Concurrent.ConcurrentBag<string>();
         var sw = System.Diagnostics.Stopwatch.StartNew();
 
-        Parallel.ForEach(inputs, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount }, input =>
+        void ProcessBundle(string input)
         {
             var rel = Path.GetRelativePath(srcRoot, input);
             var output = inPlace ? input : Path.Combine(dstRoot, rel);
@@ -159,20 +158,33 @@ internal static class Program
                 {
                     // Each bundle gets its own AssetsManager: they hold per-file
                     // state and are not safe to share across threads.
-                    if (RetargetOne(input, output)) Interlocked.Increment(ref done);
+                    if (RetargetOne(input, output, mode)) Interlocked.Increment(ref done);
                     else Interlocked.Increment(ref skipped);
                 }
                 catch (Exception e)
                 {
                     Interlocked.Increment(ref failed);
-                    errors.Add($"{rel}: {e.Message}");
+                    errors.Add($"{rel}: {e.GetBaseException().Message}");
                 }
             }
 
             int n = done + skipped + failed;
             if (n % 100 == 0)
                 Console.Error.WriteLine($"  {n} / {inputs.Length}  ({sw.Elapsed.TotalSeconds:N0}s)");
-        });
+        }
+
+        // The largest atlases already use every core within a mip. Process
+        // those bundles individually to bound peak memory, but keep the
+        // original parallel pass for the hundreds of smaller scene files.
+        var parallel = new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount };
+        if (mode == TextureMode.Dds)
+            Parallel.ForEach(inputs, parallel, ProcessBundle);
+        else
+        {
+            var batches = inputs.ToLookup(input => new FileInfo(input).Length >= 16 * 1024 * 1024);
+            foreach (string input in batches[true]) ProcessBundle(input);
+            Parallel.ForEach(batches[false], parallel, ProcessBundle);
+        }
 
         sw.Stop();
         Console.Error.WriteLine($"  {done} retargeted, {skipped} already Android or present, {failed} failed  in {sw.Elapsed.TotalSeconds:N0}s");
@@ -187,11 +199,30 @@ internal static class Program
     //
     // Kept separate from ExtractVulkanAndroid so the batch path stays quiet:
     // printing a line per bundle across thousands of files is just noise.
-    static bool RetargetOne(string inputPath, string outputPath)
+    static bool RetargetOne(string inputPath, string outputPath, TextureMode mode)
+    {
+        var manager = new AssetsManager();
+        var scratch = new List<FileStream>();
+        var tempPath = outputPath + ".tmp";
+        try
+        {
+            if (!RewriteBundle(manager, inputPath, tempPath, inputPath == outputPath, mode, scratch))
+                return false;
+        }
+        finally
+        {
+            manager.UnloadAll();
+            foreach (var stream in scratch) stream.Dispose();
+        }
+        File.Move(tempPath, outputPath, overwrite: true);
+        return true;
+    }
+
+    static bool RewriteBundle(AssetsManager manager, string inputPath, string tempPath, bool inPlace,
+                              TextureMode mode, List<FileStream> scratch)
     {
         const int ANDROID_BUILD_TARGET = 13;
 
-        var manager = new AssetsManager();
         manager.LoadClassPackage(ClassDataPath);
 
         var bundle = manager.LoadBundleFile(inputPath, true);
@@ -202,7 +233,7 @@ internal static class Program
         {
             if ((dirInfo.Flags & 4) == 0) continue;
             var afile = manager.LoadAssetsFileFromBundle(bundle, dirInfo.Name);
-            bool anyChange = false;
+            bool anyChange = TextureConversion.ConvertFile(manager, afile, mode, bundle.file, tempPath, scratch);
 
             foreach (var asset in afile.file.GetAssetsOfType(AssetClassID.Shader))
             {
@@ -227,21 +258,11 @@ internal static class Program
             }
         }
 
-        if (!changedAnything && string.Equals(inputPath, outputPath, StringComparison.Ordinal))
-        {
-            manager.UnloadAll();
-            return false;
-        }
+        if (!changedAnything && inPlace) return false;
 
-        var tempPath = outputPath + ".tmp";
         using (var fs = File.Create(tempPath))
         using (var writer = new AssetsFileWriter(fs))
             bundle.file.Write(writer);
-        // Release the source handle before replacing it: an in-place run has
-        // input and output pointing at the same file.
-        manager.UnloadAll();
-        if (File.Exists(outputPath)) File.Delete(outputPath);
-        File.Move(tempPath, outputPath);
         return true;
     }
 
@@ -505,20 +526,27 @@ internal static class Program
 
 
 
-    static int ExtractVulkanAndroid(string inputPath, string outputPath)
+    static int ExtractVulkanAndroid(string inputPath, string outputPath, TextureMode mode)
     {
         const int ANDROID_BUILD_TARGET = 13;
         const int LINUX64_BUILD_TARGET = 24;
 
+        bool isBundle = !inputPath.EndsWith(".assets", StringComparison.OrdinalIgnoreCase);
+        if (isBundle && mode != TextureMode.Dds)
+        {
+            RetargetOne(inputPath, outputPath, mode);
+            return 0;
+        }
+
         var manager = new AssetsManager();
         manager.LoadClassPackage(ClassDataPath);
 
-        bool isBundle = !inputPath.EndsWith(".assets", StringComparison.OrdinalIgnoreCase);
         if (!isBundle)
         {
             // .assets file path — process the single file.
             var afile = manager.LoadAssetsFile(inputPath);
             manager.LoadClassDatabaseFromPackage(afile.file.Metadata.UnityVersion);
+            TextureConversion.ConvertFile(manager, afile, mode, null, outputPath, new());
             int shadersProcessed = 0, shadersSkipped = 0;
             foreach (var asset in afile.file.GetAssetsOfType(AssetClassID.Shader))
             {

@@ -158,12 +158,13 @@ object PlayerImage {
      * or repaired one is copied straight into the image, and a stale image
      * fails much later and much less clearly than a redundant rebuild does.
      */
-    private fun imageStamp(root: File, depot: File): String {
+    private fun imageStamp(root: File, depot: File, textures: TextureMode): String {
         val metadata = File(Il2cppConverter.dataDir(root), "Metadata/global-metadata.dat")
         val ggm = depotData(depot)?.let { File(it, "globalgamemanagers") }
         return buildString {
             append(UnityFetcher.engineVersionFor(depot).orEmpty()).append('\n')
             append(GRAPHICS_APIS).append('\n')
+            append(textures.argument).append('\n')
             append(metadata.length()).append('/').append(metadata.lastModified()).append('\n')
             append(ggm?.length() ?: 0).append('/').append(ggm?.lastModified() ?: 0).append('\n')
             append(PackageCompiler.entryPoints(root).orEmpty())
@@ -177,13 +178,13 @@ object PlayerImage {
      * by the same step, and a current image says nothing about whether the
      * engine can actually read it -- data.apk is what it opens.
      */
-    fun isCurrent(root: File, pkgDir: File, depot: File): Boolean =
+    fun isCurrent(root: File, pkgDir: File, depot: File, textures: TextureMode): Boolean =
         isPresent(root) &&
             File(pkgDir, "data.apk").length() > 0 &&
-            imageStampFile(root).takeIf { it.isFile }?.readText() == imageStamp(root, depot)
+            imageStampFile(root).takeIf { it.isFile }?.readText() == imageStamp(root, depot, textures)
 
-    fun markCurrent(root: File, depot: File) {
-        imageStampFile(root).writeText(imageStamp(root, depot))
+    fun markCurrent(root: File, depot: File, textures: TextureMode) {
+        imageStampFile(root).writeText(imageStamp(root, depot, textures))
     }
 
     /** Makes the next build assemble the player image again, from new game files. */
@@ -216,7 +217,7 @@ object PlayerImage {
      * is skipped moves nothing at all, so a tree that was current stays
      * current for as long as nothing else writes to it.
      */
-    private fun contentStamp(aa: File): String {
+    private fun contentStamp(aa: File, textures: TextureMode): String {
         var count = 0L
         var bytes = 0L
         var newest = 0L
@@ -227,7 +228,7 @@ object PlayerImage {
             val m = f.lastModified()
             if (m > newest) newest = m
         }
-        return "$count/$bytes/$newest"
+        return "${textures.argument}/$count/$bytes/$newest"
     }
 
     /**
@@ -246,6 +247,7 @@ object PlayerImage {
         root: File,
         assets: android.content.res.AssetManager,
         contentRoot: String,
+        textures: TextureMode,
     ): Flow<Progress> = channelFlow {
         val data = depotData(depot)
             ?: throw IOException("no *_Data directory with globalgamemanagers under $depot")
@@ -277,7 +279,8 @@ object PlayerImage {
             val src = File(data, name)
             if (!src.isFile) continue
             send(Progress("Retargeting shaders", (n.toFloat() / shaderFiles.size), name))
-            run(surgery, context, listOf("extract-vulkan-android", src.absolutePath, File(img, name).absolutePath))
+            run(surgery, context, listOf("extract-vulkan-android", src.absolutePath,
+                File(img, name).absolutePath, textures.argument))
         }
 
         send(Progress("Assembling the player image", -1f, "copying"))
@@ -286,7 +289,9 @@ object PlayerImage {
             "ScriptingAssemblies.json", "app.info",
         ) + numbered(data, LEVEL) + streamedData(data)) {
             val f = File(data, name)
-            if (f.isFile) f.copyTo(File(img, name), overwrite = true)
+            // Converted textures may already have produced a new .resS.
+            val dest = File(img, name)
+            if (f.isFile && !dest.exists()) f.copyTo(dest)
         }
         File(data, "Resources/unity_builtin_extra").takeIf { it.isFile }
             ?.copyTo(File(img, "Resources/unity_builtin_extra"), overwrite = true)
@@ -483,6 +488,7 @@ object PlayerImage {
         context: android.content.Context,
         root: File,
         assets: android.content.res.AssetManager,
+        textures: TextureMode,
     ): Flow<Progress> = channelFlow {
         val data = depotData(depot) ?: throw IOException("no player data under $depot")
         val aa = File(data, "StreamingAssets/aa")
@@ -502,7 +508,7 @@ object PlayerImage {
 
         // Nothing a patch edit does can reach the content tree, and this step
         // is minutes of opening bundles to conclude exactly that.
-        if (contentStampFile(root).takeIf { it.isFile }?.readText() == contentStamp(aa)) {
+        if (contentStampFile(root).takeIf { it.isFile }?.readText() == contentStamp(aa, textures)) {
             LauncherLog.log("content is already retargeted; skipping")
             send(Progress("Content ready", 1f, "already retargeted"))
             return@channelFlow
@@ -522,6 +528,7 @@ object PlayerImage {
         }
         val total = counts.values.sum()
         if (total == 0) throw IOException("no bundles to retarget under $aa")
+        textures.begin(data)
         var finished = 0
         // The real total, as soon as it is known, so the bar starts from a
         // number rather than from the first bundle a hundred bundles later.
@@ -568,7 +575,8 @@ object PlayerImage {
                 val before = finished
                 // What retarget-tree is documented to print: "  N / M  (Ts)"
                 // every hundred bundles, which exec folds in with stdout.
-                val r = run(surgery, context, listOf("retarget-tree", group.absolutePath, group.absolutePath)) { line ->
+                val r = run(surgery, context, listOf("retarget-tree", group.absolutePath,
+                    group.absolutePath, textures.argument)) { line ->
                     PROGRESS.find(line)?.let { m ->
                         val n = m.groupValues[1].toIntOrNull() ?: return@let
                         publish(before + n)
@@ -584,7 +592,7 @@ object PlayerImage {
         // Recomputed rather than reused: the run just rewrote these files, so
         // the stamp that identifies "already retargeted" is the state they are
         // in now, not the state they were in when the run started.
-        contentStampFile(root).writeText(contentStamp(aa))
+        contentStampFile(root).writeText(contentStamp(aa, textures))
         send(Progress("Content ready", 1f, "$total bundles"))
     }.flowOn(Dispatchers.IO)
 
@@ -1025,6 +1033,7 @@ object PlayerImage {
             surgery,
             args,
             cwd = surgery.parentFile,
+            env = mapOf("SILKSONG_NATIVE_DIR" to MonoRuntime.runtimeDir(context).absolutePath),
             onLine = onLine,
         )
 }
