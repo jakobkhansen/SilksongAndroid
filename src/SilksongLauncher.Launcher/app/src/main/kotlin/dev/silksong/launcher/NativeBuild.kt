@@ -170,6 +170,10 @@ object NativeBuild {
 
             val out = output(root)
             if (!result.ok || out.length() <= 0) {
+                // compile.log stays on the device; the shared log is what comes
+                // back in a bug report, and one summary line was not enough to
+                // diagnose issue #69 from.
+                result.output.trim().lines().takeLast(15).forEach { LauncherLog.log("compile: $it") }
                 val why = result.output.lineSequence()
                     .firstOrNull { it.contains("error:") }
                     ?: result.output.trim().lines().lastOrNull()
