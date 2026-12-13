@@ -60,20 +60,30 @@ public static class TriggerClick
         if (!Applies(device)) return;
         try
         {
-            var pad = (Gamepad)device;
-            bool left = IsClickDown(eventPtr, LeftKey, out bool l) && l;
-            bool right = IsClickDown(eventPtr, RightKey, out bool r) && r;
-            if (left) Pull(pad.leftTrigger, eventPtr);
-            if (right) Pull(pad.rightTrigger, eventPtr);
-            if ((left || right) && !s_Logged)
-            {
-                s_Logged = true;
-                Debug.Log(Tag + "click seen on '" + device.displayName + "' (" + device.layout + ")");
-            }
+            Rewrite(eventPtr, device);
         }
         catch (Exception e)
         {
             Debug.LogWarning(Tag + e);
+        }
+    }
+
+    /// <summary>
+    /// Pulls the event's triggers fully while their clicks are down. Safe to
+    /// call more than once on the same event.
+    /// </summary>
+    public static void Rewrite(InputEventPtr eventPtr, InputDevice device)
+    {
+        if (!Applies(device)) return;
+        var pad = (Gamepad)device;
+        bool left = IsClickDown(eventPtr, LeftKey, out bool l) && l;
+        bool right = IsClickDown(eventPtr, RightKey, out bool r) && r;
+        if (left) Pull(pad.leftTrigger, eventPtr);
+        if (right) Pull(pad.rightTrigger, eventPtr);
+        if ((left || right) && !s_Logged)
+        {
+            s_Logged = true;
+            Debug.Log(Tag + "click seen on '" + device.displayName + "' (" + device.layout + ")");
         }
     }
 

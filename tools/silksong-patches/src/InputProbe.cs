@@ -102,7 +102,12 @@ public class InputProbe : MonoBehaviour
         if (!isState && !eventPtr.IsA<ISLow.DeltaStateEvent>()) return;
         bool hasBit = TriggerClick.IsClickDown(eventPtr, TriggerClick.RightKey, out bool click);
         bool hasValue = IS.InputControlExtensions.ReadValueFromEvent(pad.rightTrigger, eventPtr, out float value);
-        Debug.Log(Tag + "ev " + (isState ? "state" : "delta") + " t=" + (eventPtr.time * 1000).ToString("F1")
+        // Android key codes 96-109 (BUTTON_A .. BUTTON_SELECT) down in this event.
+        var keys = new StringBuilder();
+        for (int k = 96; k <= 109; k++)
+            if (TriggerClick.IsClickDown(eventPtr, k, out bool down) && down) keys.Append(keys.Length > 0 ? "," : "").Append(k);
+        Debug.Log(Tag + "ev " + (isState ? "state" : "delta") + " t=" + (eventPtr.time * 1000).ToString("F3")
+                  + " keys=" + keys
                   + " r2=" + (hasBit ? (click ? "1" : "0") : "-") + " rt=" + (hasValue ? value.ToString("F2") : "-")
                   + (eventPtr.time < device.lastUpdateTime ? " STALE" : "")
                   + " now=" + pad.rightTrigger.ReadValue().ToString("F2") + "  frame=" + Time.frameCount);

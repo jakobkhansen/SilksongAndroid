@@ -41,6 +41,7 @@
     { "className": "GamepadCommandAlias", "methodName": "Bootstrap", "loadTypes": 0 },
     { "className": "TapLatch", "methodName": "Bootstrap", "loadTypes": 1 },
     { "className": "TriggerClick", "methodName": "Bootstrap", "loadTypes": 1 },
+    { "className": "PadEventOrder", "methodName": "Bootstrap", "loadTypes": 1 },
     { "className": "InputProbe", "methodName": "Bootstrap", "loadTypes": 0 },
     { "className": "FrameDeadlineHint", "methodName": "Bootstrap", "loadTypes": 0 }
   ]
