@@ -32,9 +32,16 @@
 // press instead of merging into the first.
 //
 // Digital buttons -- the face buttons, shoulders, stick clicks, start and
-// select -- and the triggers' clicks (see TriggerClick). The d-pad is an axis
-// on Android, and writing a "button" on it writes the axis under it. The
-// triggers are axes too, but a trigger is tracked by its click alone and
+// select -- the d-pad, and the triggers' clicks (see TriggerClick).
+//
+// The d-pad is usually a pair of hat axes on Android (AXIS_HAT_X / _Y, one
+// float each for left/right and up/down), not four bits. A direction is read
+// through its own control like a button, but shown by writing the hat axis
+// itself: -1 or +1 for the direction, or the opposite direction's state on
+// that axis, or 0. A pad that reports its d-pad as keys is handled like any
+// other button.
+//
+// The triggers are axes too, but a trigger is tracked by its click alone and
 // written fully pulled or released, which is what TriggerClick makes the click
 // read as anyway; its analog travel is never second-guessed, so a pull that
 // wobbles around a threshold is not turned into extra presses.
@@ -65,6 +72,10 @@ public static class TapLatch
         public ButtonControl Control;
         // For a trigger, the key code of its click; -1 for a button.
         public int ClickKey = -1;
+        // For a d-pad direction on a hat axis: the value that means pressed
+        // (-1 or +1), and the opposite direction on the same axis.
+        public float HatSign;
+        public Button Opposite;
         // What the pad last reported, from the events themselves.
         public bool Physical;
         // What the game saw on the previous frame.
@@ -120,8 +131,36 @@ public static class TapLatch
                 buttons.Add(new Button { Control = pad.rightTrigger, ClickKey = TriggerClick.RightKey,
                                          Physical = TriggerClick.IsClickDown(pad, TriggerClick.RightKey) });
         }
+        if (pad.dpad != null)
+        {
+            TrackDpad(buttons, pad.dpad.left, pad.dpad.right);
+            TrackDpad(buttons, pad.dpad.up, pad.dpad.down);
+        }
         Debug.Log(Tag + "tracking " + buttons.Count + " buttons on '" + pad.displayName + "' (" + pad.layout + ")");
         return buttons.ToArray();
+    }
+
+    // One axis of the d-pad: the negative direction (left / up) and the
+    // positive one (right / down). Bits are plain buttons; a shared float is a
+    // hat axis; anything else is left alone.
+    static void TrackDpad(List<Button> buttons, ButtonControl negative, ButtonControl positive)
+    {
+        if (negative == null || positive == null) return;
+        if (negative.stateBlock.sizeInBits == 1 && positive.stateBlock.sizeInBits == 1)
+        {
+            buttons.Add(new Button { Control = negative, Physical = negative.isPressed });
+            buttons.Add(new Button { Control = positive, Physical = positive.isPressed });
+            return;
+        }
+        if (negative.stateBlock.format != InputStateBlock.FormatFloat
+            || positive.stateBlock.format != InputStateBlock.FormatFloat
+            || negative.stateBlock.byteOffset != positive.stateBlock.byteOffset) return;
+        var n = new Button { Control = negative, HatSign = -1f, Physical = negative.isPressed };
+        var p = new Button { Control = positive, HatSign = 1f, Physical = positive.isPressed };
+        n.Opposite = p;
+        p.Opposite = n;
+        buttons.Add(n);
+        buttons.Add(p);
     }
 
     // At the first update of a frame, before its events: undo last frame's
@@ -146,8 +185,8 @@ public static class TapLatch
                     b.AtStart = b.Forced ? b.ForcedTo : b.Physical;
                     if (b.Forced)
                     {
-                        Set(b.Control, b.Physical);
                         b.Forced = false;
+                        Show(b);
                     }
                     b.Changes = 0;
                 }
@@ -157,6 +196,23 @@ public static class TapLatch
         {
             Debug.LogWarning(Tag + e);
         }
+    }
+
+    static bool Shown(Button b)
+    {
+        return b.Forced ? b.ForcedTo : b.Physical;
+    }
+
+    // Writes what the button should read now into the device.
+    static void Show(Button b)
+    {
+        if (b.Opposite == null)
+        {
+            Set(b.Control, Shown(b));
+            return;
+        }
+        float hat = Shown(b) ? b.HatSign : Shown(b.Opposite) ? b.Opposite.HatSign : 0f;
+        SetFloat(b.Control, hat);
     }
 
     // Android packs a gamepad's buttons into a bitfield, and InputState.Change
@@ -169,6 +225,21 @@ public static class TapLatch
         using (StateEvent.From(device, out InputEventPtr eventPtr))
         {
             control.WriteValueIntoEvent(pressed ? 1f : 0f, eventPtr);
+            InputState.Change(device, eventPtr);
+        }
+    }
+
+    // The same for a hat axis, written raw: the d-pad direction controls on it
+    // carry clamp and invert processors, so writing through one of them would
+    // not give the axis value back.
+    static unsafe void SetFloat(InputControl control, float value)
+    {
+        InputDevice device = control.device;
+        using (StateEvent.From(device, out InputEventPtr eventPtr))
+        {
+            StateEvent* e = StateEvent.From(eventPtr);
+            byte* state = (byte*)e->state;
+            *(float*)(state + (control.stateBlock.byteOffset - device.stateBlock.byteOffset)) = value;
             InputState.Change(device, eventPtr);
         }
     }
@@ -212,9 +283,9 @@ public static class TapLatch
                 foreach (Button b in buttons)
                 {
                     if (b.Forced || b.Changes == 0 || b.Physical != b.AtStart) continue;
-                    Set(b.Control, !b.AtStart);
                     b.Forced = true;
                     b.ForcedTo = !b.AtStart;
+                    Show(b);
                     Debug.Log(Tag + (b.AtStart ? "re-press" : "tap") + " on " + b.Control.name
                               + " kept for one frame (" + b.Changes + " changes)  frame=" + Time.frameCount);
                 }
