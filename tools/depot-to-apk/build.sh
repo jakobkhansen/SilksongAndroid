@@ -189,7 +189,7 @@ step_5_apk_shell() {
     if [[ -f "$launcher_aar" ]]; then
         have_launcher=1
         mkdir -p "$sh/aar"
-        ( cd "$sh/aar" && unzip -qo "$launcher_aar" )
+        ( cd "$sh/aar" && "$jdk/jar" xf "$launcher_aar" )
         log "  launcher: $launcher_aar ($(ls "$launcher_deps"/*.jar 2>/dev/null | wc -l) runtime JARs)"
     else
         log "  launcher: not built, the APK will boot straight into the game"
@@ -573,7 +573,7 @@ step_6_package() {
     if [[ -d "$LAUNCHER_DEPS/jni/arm64-v8a" ]]; then
         cp -f "$LAUNCHER_DEPS/jni/arm64-v8a"/*.so "$stage/lib/arm64-v8a/" 2>/dev/null || true
     fi
-    ( cd "$stage" && unzip -qo "$sh/base.apk" )
+    ( cd "$stage" && "$jdk/jar" xf "$sh/base.apk" )
 
     # Everything is stored rather than deflated: Android R+ wants
     # resources.arsc uncompressed and 4-byte aligned, the natives have to stay
