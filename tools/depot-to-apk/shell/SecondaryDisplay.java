@@ -43,6 +43,11 @@ final class SecondaryDisplay implements SurfaceHolder.Callback
     private boolean discardGesture;
     private View root;
     private SurfaceView surface;
+    // Unity's Presentation, once configureWindow has found it, and whether
+    // we dismissed it ourselves while the game was stopped (see setShown).
+    private Dialog presentation;
+    private boolean dismissedByUs;
+    private boolean showFailureLogged;
 
     private final Runnable monitor = new Runnable()
     {
@@ -79,7 +84,7 @@ final class SecondaryDisplay implements SurfaceHolder.Callback
         if (value) monitor.run();
         else
         {
-            if (root != null) root.setVisibility(View.GONE);
+            setShown(false);
             touches.setSurface(0, 0, false);
         }
     }
@@ -95,7 +100,7 @@ final class SecondaryDisplay implements SurfaceHolder.Callback
         started = false;
         // Do not use focus loss: focus can move to another window while the
         // game is still visible. onStop means it really was hidden.
-        if (root != null) root.setVisibility(View.GONE);
+        setShown(false);
         touches.reset();
         updateSurface();
     }
@@ -111,12 +116,68 @@ final class SecondaryDisplay implements SurfaceHolder.Callback
         }
         root = null;
         surface = null;
+        presentation = null;
     }
 
     double[] poll() { return touches.drain(); }
 
+    // Shows or hides the secondary window.
+    //
+    // Android 16 and later remove a public Presentation's window as soon as
+    // its view goes INVISIBLE or GONE (WindowState.setViewVisibility hands it
+    // to PresentationController.removePresentation, logged as "Removing
+    // Presentation ... for reason setViewVisibility"). The app is not told,
+    // and Unity never recreates it, so after the device slept or the game was
+    // left the lower screen stayed empty until a relaunch. A window kept
+    // alive but hidden is no answer either: a display holds one presentation
+    // at a time, so it would keep other apps' presentations off that display
+    // (they fail with InvalidDisplayException) and cover the frontend.
+    //
+    // So there the Presentation is dismissed while the game is stopped, which
+    // frees the display, and shown again when it starts. Unity only listens
+    // for cancel (back, see configureWindow), not dismiss, and copes with its
+    // surface being destroyed and recreated, as it did with View.GONE. A show
+    // that fails, such as while another app presents there, is retried by
+    // the monitor. Verified on the AYN Thor, LineageOS 24 (Android 17).
+    private void setShown(boolean shown)
+    {
+        if (root == null) return;
+        if (Build.VERSION.SDK_INT < 36)
+        {
+            int visibility = shown ? View.VISIBLE : View.GONE;
+            if (root.getVisibility() != visibility) root.setVisibility(visibility);
+            return;
+        }
+        if (presentation == null) return;
+        if (!shown)
+        {
+            if (presentation.isShowing())
+            {
+                presentation.dismiss();
+                dismissedByUs = true;
+                Log.i(TAG, "Dismissed the secondary window while the game is stopped");
+            }
+            return;
+        }
+        if (!dismissedByUs) return;
+        try
+        {
+            presentation.show();
+            dismissedByUs = false;
+            showFailureLogged = false;
+            Log.i(TAG, "Showed the secondary window again");
+        }
+        catch (RuntimeException e)
+        {
+            if (!showFailureLogged) Log.w(TAG, "Cannot show the secondary window yet; retrying", e);
+            showFailureLogged = true;
+        }
+    }
+
     private void findSurface() throws ReflectiveOperationException
     {
+        // While we have it dismissed it is detached on purpose; keep it.
+        if (dismissedByUs && presentation != null) return;
         if (root != null && root.isAttachedToWindow() &&
             surface != null && surface.isAttachedToWindow()) return;
 
@@ -127,6 +188,7 @@ final class SecondaryDisplay implements SurfaceHolder.Callback
         }
         root = null;
         surface = null;
+        presentation = null;
         touches.setSurface(0, 0, false);
 
         int mainDisplay = activity.getWindowManager().getDefaultDisplay().getDisplayId();
@@ -178,9 +240,15 @@ final class SecondaryDisplay implements SurfaceHolder.Callback
                 if (!(found instanceof Window)) break;
                 Window window = (Window) found;
                 Window.Callback callback = window.getCallback();
-                if (InputForwarder.isInstalled(callback)) return;
+                if (InputForwarder.isInstalled(callback))
+                {
+                    Window.Callback original = InputForwarder.unwrap(callback);
+                    if (original instanceof Dialog) presentation = (Dialog) original;
+                    return;
+                }
                 if (callback instanceof Dialog)
                 {
+                    presentation = (Dialog) callback;
                     ((Dialog) callback).setCancelable(false);
                     window.setCallback(InputForwarder.wrap(callback, activity));
                     Log.i(TAG, "Secondary window no longer closes on back; its gamepad input goes to the game");
@@ -224,6 +292,12 @@ final class SecondaryDisplay implements SurfaceHolder.Callback
         {
             return callback != null && Proxy.isProxyClass(callback.getClass()) &&
                 Proxy.getInvocationHandler(callback) instanceof InputForwarder;
+        }
+
+        // The callback that wrap() wrapped: Unity's Presentation.
+        static Window.Callback unwrap(Window.Callback callback)
+        {
+            return ((InputForwarder) Proxy.getInvocationHandler(callback)).window;
         }
 
         @Override public Object invoke(Object proxy, Method method, Object[] args) throws Throwable
@@ -284,8 +358,7 @@ final class SecondaryDisplay implements SurfaceHolder.Callback
     {
         if (root == null || surface == null) return;
         boolean visible = enabled && started;
-        int visibility = visible ? View.VISIBLE : View.GONE;
-        if (root.getVisibility() != visibility) root.setVisibility(visibility);
+        setShown(visible);
         touches.setSurface(surface.getWidth(), surface.getHeight(),
             visible && surface.isAttachedToWindow() && surface.getHolder().getSurface().isValid());
     }
