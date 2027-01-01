@@ -41,6 +41,7 @@ public class PlayerActivity extends Activity implements IUnityPlayerLifecycleEve
     // Name fixed by the engine's native code. Do not rename.
     protected UnityPlayerForActivityOrService mUnityPlayer;
     private SecondaryDisplay secondaryDisplay;
+    private final PadRumble padRumble = new PadRumble();
 
     @Override protected void onCreate(Bundle savedInstanceState)
     {
@@ -92,12 +93,14 @@ public class PlayerActivity extends Activity implements IUnityPlayerLifecycleEve
     @Override protected void onResume()
     {
         super.onResume();
+        padRumble.setActive(true);
         if (mUnityPlayer != null) mUnityPlayer.onResume();
     }
 
     @Override protected void onPause()
     {
         super.onPause();
+        padRumble.setActive(false);
         if (mUnityPlayer != null) mUnityPlayer.onPause();
     }
 
@@ -156,7 +159,19 @@ public class PlayerActivity extends Activity implements IUnityPlayerLifecycleEve
     {
         if (isControllerRepeat(event.getAction(), event.getRepeatCount(), event.getSource(), event.getKeyCode()))
             return true;
+        padRumble.notice(event);
         return super.dispatchKeyEvent(event);
+    }
+
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent event)
+    {
+        padRumble.notice(event);
+        return super.dispatchGenericMotionEvent(event);
+    }
+
+    public boolean playPadRumble(float large, float small)
+    {
+        return padRumble.play(large, small);
     }
 
     static boolean isControllerRepeat(int action, int repeatCount, int source, int keyCode)
