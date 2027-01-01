@@ -83,7 +83,8 @@ public class AndroidRumble : MonoBehaviour
 
     void OnDestroy()
     {
-        try { Stop(); } catch (Exception) { }
+        StopAll();
+        if (_activity != null) { _activity.Dispose(); _activity = null; }
         if (_vibrator != null) { _vibrator.Dispose(); _vibrator = null; }
         if (_effectClass != null) { _effectClass.Dispose(); _effectClass = null; }
         if (_attributes != null) { _attributes.Dispose(); _attributes = null; }
@@ -193,12 +194,14 @@ public class AndroidRumble : MonoBehaviour
     void LateUpdate()
     {
         RefreshFlags();
-        if (Flag("off", false)) { Stop(); return; }
+        if (Flag("off", false)) { StopAll(); return; }
 
         if (Flag("test", false) && !_testedThisFlagSet)
         {
             _testedThisFlagSet = true;
-            if (EnsureVibrator()) { Play(1f); Debug.Log(Tag + "test pulse"); }
+            _nextRefresh = Time.unscaledTime + EffectMs / 1000f;
+            if (PadRumble(1f, 1f)) Debug.Log(Tag + "test pulse on the controller");
+            else if (EnsureVibrator()) { Play(1f); Debug.Log(Tag + "test pulse"); }
             return;
         }
 
@@ -209,21 +212,26 @@ public class AndroidRumble : MonoBehaviour
         // off: no call, no cost, and any effect already playing is cancelled.
         if (VibrationManager.VibrationSetting == VibrationManager.VibrationSettings.Off)
         {
-            Stop();
+            StopAll();
             return;
         }
 
         var mixer = Mixer();
-        if (mixer == null) { Stop(); return; }
+        if (mixer == null) { StopAll(); return; }
 
         GamepadVibrationMixer.GamepadVibrationEmission.Values v = mixer.CurrentValues;
 
-        // One actuator, two motors: take the louder rather than the sum, so a
-        // clip that already drives one motor to full is not distorted.
-        float amplitude = Mathf.Max(v.Small, v.Large) * Num("scale", 1f);
-        amplitude = Mathf.Clamp01(amplitude);
-
-        if (amplitude < MinAmplitude) { Stop(); return; }
+        float scale = Num("scale", 1f);
+        float large = Mathf.Clamp01(v.Large * scale), small = Mathf.Clamp01(v.Small * scale);
+        float amplitude = Mathf.Max(large, small);
+        if (amplitude < MinAmplitude) { StopAll(); return; }
+        if (PadRumble(large, small))
+        {
+            Stop();
+            if (Flag("log", false))
+                Debug.Log(Tag + "pad large=" + large + " small=" + small);
+            return;
+        }
 
         // Re-issuing an identical effect would restart it and produce a stutter,
         // so only speak up when the value has actually moved or the previous
@@ -234,6 +242,37 @@ public class AndroidRumble : MonoBehaviour
     }
 
     bool _testedThisFlagSet;
+
+    AndroidJavaObject _activity;
+    bool _noPad;
+    bool _padPlaying;
+
+    void StopAll()
+    {
+        Stop();
+        if (_padPlaying) PadRumble(0f, 0f);
+    }
+
+    bool PadRumble(float large, float small)
+    {
+        if (_noPad) return false;
+        try
+        {
+            if (_activity == null)
+                using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                    _activity = player.GetStatic<AndroidJavaObject>("currentActivity");
+            bool sent = _activity != null && _activity.Call<bool>("playPadRumble", large, small);
+            _padPlaying = sent && (large > 0f || small > 0f);
+            return sent;
+        }
+        catch (Exception e)
+        {
+            _padPlaying = false;
+            _noPad = true;
+            Debug.Log(Tag + "no controller rumble: " + e.Message);
+            return false;
+        }
+    }
 
     // Say that this is a GAME rumble, not touch feedback.
     //
